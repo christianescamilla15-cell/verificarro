@@ -82,7 +82,7 @@ def inventario() -> dict[str, dict[str, str]]:
     defectos = Settings(_env_file=None, ENV="development")
     local_back = _env_example(BACKEND / "env.example")
     local_front = _env_example(RAIZ / "frontend" / "env.example")
-    proxy = re.search(r"'/api':\s*'([^']+)'", (RAIZ / "frontend" / "vite.config.js").read_text(encoding="utf-8"))
+    proxy = re.search(r"VITE_PROXY_API \|\| '([^']+)'", (RAIZ / "frontend" / "vite.config.js").read_text(encoding="utf-8"))
 
     return {
         "local": {

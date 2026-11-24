@@ -153,6 +153,45 @@ jobs:
             exit 1
           fi
 
+  # E2E por rol (N08): matriz e2e/matriz.json pantalla × función con escenarios dorados en modo LECTURA contra el
+  # stack local (base SQLite migrada y sembrada, API, `vite preview`); los servicios externos van a un doble que
+  # debe quedar sin llamadas. Evidencia por escenario (captura + resultado.json) como artefacto.
+  e2e:
+    name: E2E por rol (escenarios dorados, modo lectura)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: construir el front
+        working-directory: frontend
+        run: npm ci && npm run build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: pytest e2e -q --junitxml=reporte-e2e.xml
+      - run: python3 herramientas/verificar_reportes.py pytest reporte-e2e.xml
+      - name: ningún escenario se saltó
+        run: |
+          grep -Eq '<testsuite [^>]*skipped="0"' reporte-e2e.xml || { echo "::error::hubo escenarios saltados"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: e2e-evidencia
+          path: |
+            reporte-e2e.xml
+            e2e/evidencia/
+
   # La imagen de producción es la que despliega Render (runtime: docker). Sin este job el CI probaba en 3.12
   # mientras la imagen traía Python 3.10: las pruebas pasaban en verde y producción no podía ni instalar.
   imagen:

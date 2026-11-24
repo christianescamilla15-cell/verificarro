@@ -72,3 +72,6 @@ local-notes/
 
 # AIOS Master cache (ai-memory generado por aios analyze)
 .aios/
+
+# Evidencia del E2E (capturas y resultado por corrida; el CI la sube como artefacto)
+e2e/evidencia/

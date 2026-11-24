@@ -1,13 +1,17 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// API a la que el proxy local manda /api (dev y `vite preview`, que hereda `server.proxy`). El E2E la cambia
+// con VITE_PROXY_API para levantar su propio backend sembrado sin chocar con uno que ya corra en 3009.
+const API_LOCAL = process.env.VITE_PROXY_API || 'http://localhost:3009'
+
 export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:3009',
-      '/health': 'http://localhost:3009',
+      '/api': API_LOCAL,
+      '/health': API_LOCAL,
     },
   },
   build: {
