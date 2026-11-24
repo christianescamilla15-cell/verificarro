@@ -1906,15 +1906,15 @@ code.invoice-field-value {
   border-radius: var(--radius-md);
   flex-shrink: 0;
 }
-.report-row-score.risk-low {
+.report-row-score.risk-green {
   background: var(--success-soft);
   color: var(--success-text);
 }
-.report-row-score.risk-medium {
+.report-row-score.risk-yellow {
   background: var(--warning-soft);
   color: var(--warning-text);
 }
-.report-row-score.risk-high {
+.report-row-score.risk-red {
   background: var(--danger-soft);
   color: var(--danger-text);
 }

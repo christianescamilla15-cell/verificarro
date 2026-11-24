@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, User
+from app.models.report import RiskLevel
 from app.db.session import SessionDep
 from app.rate_limit import limiter
 from app.services.auth import (
@@ -339,9 +340,9 @@ class DashboardSummary(BaseModel):
     total_reports: int
     reports_this_month: int
     avg_score: float | None
-    high_risk_count: int
-    medium_risk_count: int
-    low_risk_count: int
+    high_risk_count: int  # reportes en rojo (RiskLevel.RED)
+    medium_risk_count: int  # en amarillo
+    low_risk_count: int  # en verde
     spent_mxn: float
 
 
@@ -354,7 +355,7 @@ class DashboardReport(BaseModel):
     plate: str | None
     vin: str | None
     score: int
-    risk_level: str
+    risk_level: str  # green | yellow | red (RiskLevel, como el resto de la API)
     status: str  # "preview" | "unlocked"
     source_url: str | None
 
@@ -390,13 +391,16 @@ async def me_dashboard(
     # case((cond, 1), else_=0) genera CASE WHEN ... THEN 1 ELSE 0, que
     # SQLite y Postgres entienden igual. Evita el cast booleano→int que
     # diverge entre dialectos.
+    #
+    # Se cuenta con los valores que guarda el pipeline (RiskLevel: green / yellow / red). Antes se contaba
+    # "high"/"medium"/"low", que nada escribe: «Reportes en rojo» marcaba 0 siempre en producción.
     agg_q = await session.execute(
         select(
             func.count(ReportRecord.id),
             func.avg(ReportRecord.score),
-            func.sum(case((ReportRecord.risk_level == "high", 1), else_=0)),
-            func.sum(case((ReportRecord.risk_level == "medium", 1), else_=0)),
-            func.sum(case((ReportRecord.risk_level == "low", 1), else_=0)),
+            func.sum(case((ReportRecord.risk_level == RiskLevel.RED.value, 1), else_=0)),
+            func.sum(case((ReportRecord.risk_level == RiskLevel.YELLOW.value, 1), else_=0)),
+            func.sum(case((ReportRecord.risk_level == RiskLevel.GREEN.value, 1), else_=0)),
         ).where(ReportRecord.user_id == user.id)
     )
     total, avg_score, high_n, mid_n, low_n = agg_q.one()
