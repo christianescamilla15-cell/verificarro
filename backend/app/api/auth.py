@@ -18,6 +18,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import case, desc, func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, User
@@ -148,10 +149,8 @@ async def request_link(
     result = await session.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user is None:
-        user = User(email=email)
-        session.add(user)
-        await session.flush()
-    elif user.magic_link_expires_at is not None:
+        user = await _create_user_or_get_concurrent(session, email)
+    if user.magic_link_expires_at is not None:
         # H-4: cooldown — si el magic-link previo es muy reciente,
         # devuelve la misma response sin re-enviar email (el link viejo
         # sigue funcionando durante su TTL).
@@ -193,6 +192,24 @@ async def request_link(
             "minutos. Si no llega, revisa spam."
         )
     )
+
+
+async def _create_user_or_get_concurrent(session, email: str) -> User:
+    """Crea el usuario; si otra petición lo creó en el mismo instante, devuelve ése.
+
+    Doble toque en «Enviarme el enlace» con el servidor despertando (Render tarda 30-60 s): las dos peticiones
+    ven que el correo no existe y lo insertan. El INSERT va en un SAVEPOINT para que la violación de
+    `users.email` (único) no tumbe la transacción: se relee la fila ganadora y la petición sigue (cae en el
+    enfriamiento de reenvío y no manda un segundo correo).
+    """
+    try:
+        async with session.begin_nested():
+            user = User(email=email)
+            session.add(user)
+        return user
+    except IntegrityError:
+        result = await session.execute(select(User).where(User.email == email))
+        return result.scalar_one()
 
 
 @router.post("/auth/verify", response_model=VerifyResponse)
