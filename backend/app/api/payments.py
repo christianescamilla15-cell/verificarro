@@ -78,7 +78,9 @@ class CheckoutRequest(BaseModel):
     plate: str | None = Field(default=None, max_length=16)
     vin: str | None = Field(default=None, max_length=24)
     invoice_number: str | None = Field(default=None, max_length=64)
-    payer_email: str | None = None
+    # 254 = longitud máxima de una dirección (RFC 5321 §4.5.3.1). Sin tope, un valor largo cifrado con Fernet
+    # excedía VARCHAR(500): SQLite lo guardaba y PostgreSQL respondía 500 (tests/pg/test_consultas_pg.py).
+    payer_email: str | None = Field(default=None, max_length=254)
     # 4 tiers:
     #   basic   $49  — single report con análisis completo
     #   premium $99  — basic + soporte WhatsApp
