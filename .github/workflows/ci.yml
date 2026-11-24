@@ -60,6 +60,9 @@ jobs:
       # compuerta; la compuerta es una prueba por regla (docs/reglas.md).
       - run: pytest -q --junitxml=reporte.xml --cov=app --cov-report=xml --cov-report=term
       - run: python3 ../herramientas/verificar_reportes.py pytest reporte.xml
+      # Adónde apunta cada ambiente (API, CORS, Sentry, correo); falla si un destino cruza de lado.
+      - name: configuración por ambiente
+        run: python scripts/ambientes.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
