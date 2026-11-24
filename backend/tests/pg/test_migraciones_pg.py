@@ -119,3 +119,34 @@ def test_cifrado_de_pii_con_datos_reales_ida_y_vuelta() -> None:
             "payer_email": "comprador@example.com",
         }
 
+
+def test_el_indice_unico_de_pago_se_niega_a_migrar_sobre_duplicados_sin_tocarlos() -> None:
+    """e5b7d2a9c4f1 no borra ni desliga reportes en silencio: si producción ya tiene dos reportes del mismo
+    pago, se detiene con la lista; al resolverlo a mano, migra."""
+    url = recrear_y_migrar(BASE_MIGRACIONES, "d8e2a5c91f0b")
+    asyncio.run(
+        _ejecutar(
+            url,
+            "INSERT INTO payments (id, amount_mxn, tier, status, mp_external_reference, created_at, updated_at) "
+            "VALUES ('pago-dup', 49, 'basic', 'PAID', 'ext-dup', now(), now())",
+        )
+    )
+    for rid in ("rep-a", "rep-b"):
+        asyncio.run(
+            _ejecutar(
+                url,
+                "INSERT INTO reports (id, listing_hash, score, risk_level, status, report_json, expires_at, "
+                "payment_id, created_at, updated_at) VALUES (:id, 'h', 80, 'green', 'UNLOCKED', '{}', "
+                "now(), 'pago-dup', now(), now())",
+                id=rid,
+            )
+        )
+
+    with entorno_alembic(url) as cfg:
+        with pytest.raises(RuntimeError, match=r"pago-dup \(2\)"):
+            command.upgrade(cfg, "e5b7d2a9c4f1")
+        assert len(asyncio.run(_consulta(url, "SELECT id FROM reports WHERE payment_id = 'pago-dup'"))) == 2
+
+        asyncio.run(_ejecutar(url, "UPDATE reports SET payment_id = NULL WHERE id = 'rep-b'"))
+        command.upgrade(cfg, "head")
+    assert asyncio.run(_diferencias_con_modelos(url)) == []

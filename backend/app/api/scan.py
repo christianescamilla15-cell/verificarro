@@ -29,6 +29,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from app.analyzers.rules_version import current_rules_version
 from app.db.models import ReportRecord, ReportStatus
 from app.db.session import SessionDep
 from app.rate_limit import limiter
@@ -218,6 +219,7 @@ async def scan_plate(
 
     # MOD-018: ValueError del pipeline → 400 vía global handler en main.py
     report = await run_preview_pipeline(plate=plate, vin=vin)
+    report.rules_version = current_rules_version()
 
     listing_hash = _hash_preview(plate=plate, vin=vin)
     record = ReportRecord(
@@ -233,6 +235,7 @@ async def scan_plate(
         score=report.score,
         risk_level=report.risk_level.value,
         report_json=report.model_dump(mode="json"),
+        rules_version=report.rules_version,
         expires_at=datetime.now(UTC) + timedelta(hours=PREVIEW_TTL_HOURS),
     )
     session.add(record)

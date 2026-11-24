@@ -345,6 +345,8 @@ class Report(BaseModel):
     invoice: InvoiceData | None = None
     questions_for_seller: list[str] = Field(default_factory=list)
     generated_at: datetime = Field(default_factory=_utc_now)
+    # Versión del modelo de reglas que calculó este reporte (`app/analyzers/rules_version.py`).
+    rules_version: str | None = None
 
 
 AnalyzeRequest.model_rebuild()

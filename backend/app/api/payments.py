@@ -30,7 +30,7 @@ from sqlalchemy import select
 from app.api.auth import get_optional_user
 from app.config import Settings, get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus, User
-from app.db.models.payment import can_transition
+from app.db.models.payment import can_transition, transition_if_unchanged
 from app.db.session import SessionDep
 from app.rate_limit import limiter
 from app.services.email import mask_email
@@ -437,10 +437,17 @@ async def webhook(
         )
         return {"ok": True, "ignored": "amount-mismatch"}
 
-    payment.status = new_status
-    payment.mp_payment_id = info.payment_id
+    extra: dict[str, Any] = {"mp_payment_id": info.payment_id}
     if new_status == PaymentStatus.PAID:
-        payment.paid_at = datetime.now(UTC)
+        extra["paid_at"] = datetime.now(UTC)
+    if not await transition_if_unchanged(session, payment, new_status, **extra):
+        # Otra entrega del mismo webhook ya movió el pago: ella encola el pipeline, ésta no.
+        logger.info(
+            "Payment %s: otra entrega del webhook ya aplicó %s; no se re-encola",
+            payment.id, new_status.value,
+        )
+        return {"ok": True, "ignored": "concurrent-duplicate"}
+    if new_status == PaymentStatus.PAID:
         # Encolamos generación. Si el Payment está enlazado con un
         # preview Report (scan-first flow) reescribimos ese registro;
         # si no hay preview (legacy), creamos un ReportRecord nuevo.
@@ -518,9 +525,12 @@ async def _handle_preapproval_webhook(
         )
         return {"ok": True, "ignored": "invalid-transition"}
 
-    payment.status = new_status
+    extra: dict[str, Any] = {}
     if new_status == PaymentStatus.PAID:
-        payment.paid_at = datetime.now(UTC)
+        extra["paid_at"] = datetime.now(UTC)
+    if not await transition_if_unchanged(session, payment, new_status, **extra):
+        return {"ok": True, "ignored": "concurrent-duplicate"}
+    if new_status == PaymentStatus.PAID:
         logger.info(
             "[PREAPPROVAL-AUTHORIZED] payment=%s tier=%s email=%s "
             "amount=%s — plan activo, mandar credenciales por email",

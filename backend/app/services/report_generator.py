@@ -22,6 +22,16 @@ Si la misma URL se solicitó en las últimas 24h, el ReportRecord
 existente se devuelve sin re-correr el pipeline. Ahorra costo y
 tiempo en el caso de múltiples compradores investigando el mismo
 anuncio (común con Civic populares).
+
+La llave de la caché es (anuncio, versión del modelo de reglas): un reporte calculado con reglas viejas no se
+reusa (`app/analyzers/rules_version.py`).
+
+## Invariantes entre corridas
+
+- Un pago tiene a lo más un reporte (índice único `uq_reports_payment_id`): repetir la generación —webhook
+  duplicado, recuperación tras reinicio— devuelve el mismo, también si dos corridas compiten.
+- Un reporte entregado (`unlocked`) no se recalcula: conserva su `report_json` y su `rules_version` aunque las
+  reglas cambien. Un análisis nuevo del mismo anuncio con reglas nuevas es OTRO registro.
 """
 
 from __future__ import annotations
@@ -33,9 +43,10 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 from sqlalchemy import not_, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from app.analyzers import scoring
+from app.analyzers.rules_version import current_rules_version
 from app.config import get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus
 from app.db.session import get_session_factory
@@ -126,6 +137,8 @@ async def unlock_report_for_payment(payment_id: str) -> str | None:
             # fotos recicladas en otros listings de nuestra base histórica.
             await _apply_photo_dedup(session, preview.listing_hash, report)
 
+            report.rules_version = current_rules_version()
+            preview.rules_version = report.rules_version
             preview.report_json = report.model_dump(mode="json")
             preview.score = report.score
             preview.risk_level = report.risk_level.value
@@ -199,15 +212,18 @@ async def generate_report_for_payment(payment_id: str) -> str | None:
                             payment_id, existing_report.id)
                 return existing_report.id
 
-            # Cache check: misma URL en últimas 24h
+            # Cache check: mismo anuncio en últimas 24h y calculado con las MISMAS reglas.
             listing_hash = _hash_listing(
                 listing_url=payment.listing_url,
                 plate=payment.plate,
                 vin=payment.vin,
             )
+            rules_version = current_rules_version()
             cache_result = await session.execute(
                 select(ReportRecord).where(
                     ReportRecord.listing_hash == listing_hash,
+                    ReportRecord.rules_version == rules_version,
+                    ReportRecord.status == ReportStatus.UNLOCKED,
                     ReportRecord.expires_at > datetime.now(UTC),
                 ).order_by(ReportRecord.created_at.desc())
             )
@@ -229,19 +245,23 @@ async def generate_report_for_payment(payment_id: str) -> str | None:
                     price_mxn=cached.price_mxn,
                     score=cached.score,
                     risk_level=cached.risk_level,
+                    status=ReportStatus.UNLOCKED,
                     report_json=cached.report_json,
+                    rules_version=cached.rules_version,
                     expires_at=cached.expires_at,
                     payment_id=payment_id,
                 )
                 session.add(new_record)
-                await session.commit()
-                return new_record.id
+                return await _commit_or_existing(session, new_record, payment_id)
 
             # No cache → corremos el pipeline
             req = _build_analyze_request(payment)
             logger.info("Corriendo pipeline para payment %s", payment_id)
             report = await run_pipeline(req)
+            report.rules_version = rules_version
 
+            # Es el reporte completo y pagado: nace `unlocked` (antes quedaba en `preview` por omisión y
+            # `/api/payments/{ref}` nunca entregaba su JSON).
             record = ReportRecord(
                 user_id=payment.user_id,
                 source_url=payment.listing_url,
@@ -252,20 +272,46 @@ async def generate_report_for_payment(payment_id: str) -> str | None:
                 price_mxn=report.listing.price_mxn or None,
                 score=report.score,
                 risk_level=report.risk_level.value,
+                status=ReportStatus.UNLOCKED,
                 report_json=report.model_dump(mode="json"),
+                rules_version=rules_version,
                 expires_at=datetime.now(UTC) + timedelta(hours=CACHE_TTL_HOURS),
                 payment_id=payment_id,
             )
             session.add(record)
-            await session.commit()
+            report_id = await _commit_or_existing(session, record, payment_id)
             logger.info("Reporte %s generado para payment %s",
-                        record.id, payment_id)
-            return record.id
+                        report_id, payment_id)
+            return report_id
 
         except Exception:
             logger.exception("Generación de reporte falló para %s", payment_id)
             await session.rollback()
             return None
+
+
+async def _commit_or_existing(session, record: ReportRecord, payment_id: str) -> str:
+    """Confirma `record`; si otra corrida ya guardó el reporte de este pago, devuelve ése.
+
+    Dos generaciones del mismo pago pueden pasar a la vez el chequeo «¿ya tiene reporte?» (webhook duplicado,
+    recuperación tras reinicio). El índice único `uq_reports_payment_id` deja entrar sólo una; la otra no
+    falla ni duplica: responde con el reporte que ganó.
+    """
+    try:
+        await session.commit()
+        return record.id
+    except IntegrityError:
+        await session.rollback()
+        winner = (
+            await session.execute(
+                select(ReportRecord.id).where(ReportRecord.payment_id == payment_id)
+            )
+        ).scalar_one()
+        logger.info(
+            "Payment %s: otra corrida ya guardó el reporte %s; no se duplica",
+            payment_id, winner,
+        )
+        return winner
 
 
 async def _send_report_email_safe(
@@ -484,9 +530,12 @@ async def recover_orphan_paid_payments() -> list[str]:
     factory = get_session_factory()
     async with factory() as session:
         cutoff = datetime.now(UTC) - timedelta(minutes=ORPHAN_RECOVERY_WINDOW_MIN)
-        # Subquery: payment_ids que ya tienen ReportRecord
+        # Subquery: payment_ids que ya tienen su reporte COMPLETO. Un preview ligado al pago (flujo
+        # scan-first, el principal desde mayo) NO cuenta: si el reinicio cortó el unlock, el comprador pagó
+        # y sigue viendo el preview. Antes este filtro excluía justo esos pagos y nunca se re-encolaban.
         already_reported = select(ReportRecord.payment_id).where(
-            ReportRecord.payment_id.is_not(None)
+            ReportRecord.payment_id.is_not(None),
+            ReportRecord.status == ReportStatus.UNLOCKED,
         )
         # Payments PAID recientes sin report linked
         result = await session.execute(

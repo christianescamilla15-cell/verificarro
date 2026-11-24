@@ -13,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.base import Base
-from app.db.models import Payment, PaymentStatus, ReportRecord
+from app.analyzers.rules_version import current_rules_version
+from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus
 from app.db import session as db_session
 from app.models.report import (
     ListingData,
@@ -228,9 +229,12 @@ async def test_cache_expired_re_runs_pipeline(engine_factory) -> None:
         )
         s.add(old_payment)
         await s.flush()
+        # Misma versión de reglas y entregado: lo único que impide reusarlo es el vencimiento.
         old_record = ReportRecord(
             listing_hash=_hash_listing(listing_url, None, None),
             score=70, risk_level="green",
+            status=ReportStatus.UNLOCKED,
+            rules_version=current_rules_version(),
             report_json={"score": 70},
             expires_at=datetime.now(UTC) - timedelta(hours=1),  # expirado
             payment_id=old_payment.id,
