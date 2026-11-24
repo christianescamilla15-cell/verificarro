@@ -1,0 +1,150 @@
+{
+  "descripcion": "Oráculo del puntaje 0-100: cada caso calculado A MANO desde la tabla de reglas S1-S9 de docs/reglas.md (pesos y topes por señal), nunca corriendo el código. «calculo» deja la cuenta a la vista. Se compara señal por señal, el total y el nivel de riesgo.",
+  "senales": ["repuve", "precio", "fotos", "descripcion", "vendedor", "vin"],
+  "casos": [
+    {
+      "id": "G01-limpio",
+      "entrada": {},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 100, "riesgo": "green"},
+      "calculo": "sin señales: 100 - 0 = 100 → verde"
+    },
+    {
+      "id": "G02-frontera-verde-70",
+      "entrada": {"descripcion": ["high", "high", "high"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 30, "vendedor": 0, "vin": 0}, "score": 70, "riesgo": "green"},
+      "calculo": "3 altas en descripción × 10 = 30 (justo en el tope) → 70, verde porque el límite es inclusivo (S1)"
+    },
+    {
+      "id": "G03-frontera-amarillo-69",
+      "entrada": {"descripcion": ["high", "high", "high"], "fotos": ["low"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 1, "descripcion": 30, "vendedor": 0, "vin": 0}, "score": 69, "riesgo": "yellow"},
+      "calculo": "descripción 30 + foto baja 1 = 31 → 69 → amarillo"
+    },
+    {
+      "id": "G04-frontera-amarillo-40",
+      "entrada": {"repuve": {"queried": true, "has_legal_status": false}, "precio": {"fair": 200000, "delta_pct": 30.0}, "fotos": ["medium", "medium", "medium", "medium", "medium"], "vendedor": ["medium", "medium"]},
+      "esperado": {"senales": {"repuve": 25, "precio": 10, "fotos": 15, "descripcion": 0, "vendedor": 10, "vin": 0}, "score": 40, "riesgo": "yellow"},
+      "calculo": "legal irregular 25 + sobreprecio +30 % 10 + 5 fotos medias 15 + 2 medias del vendedor 10 = 60 → 40, amarillo (inclusivo)"
+    },
+    {
+      "id": "G05-frontera-rojo-39",
+      "entrada": {"repuve": {"queried": true, "has_legal_status": false}, "precio": {"fair": 200000, "delta_pct": 30.0}, "fotos": ["medium", "medium", "medium", "medium", "medium"], "vendedor": ["medium", "medium"], "descripcion": ["low"]},
+      "esperado": {"senales": {"repuve": 25, "precio": 10, "fotos": 15, "descripcion": 1, "vendedor": 10, "vin": 0}, "score": 39, "riesgo": "red"},
+      "calculo": "G04 + 1 baja en descripción = 61 → 39 → rojo"
+    },
+    {
+      "id": "G06-robado",
+      "entrada": {"repuve": {"queried": true, "is_stolen": true}},
+      "esperado": {"senales": {"repuve": 50, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 50, "riesgo": "red"},
+      "calculo": "robado 50 → 50 (amarillo por número) pero rojo por interruptor (S2)"
+    },
+    {
+      "id": "G07-robado-y-legal-irregular",
+      "entrada": {"repuve": {"queried": true, "is_stolen": true, "has_legal_status": false}},
+      "esperado": {"senales": {"repuve": 50, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 50, "riesgo": "red"},
+      "calculo": "robado es terminal: 50, la situación legal NO suma otros 25 (S2)"
+    },
+    {
+      "id": "G08-precio-exactamente-menos-30",
+      "entrada": {"precio": {"fair": 200000, "delta_pct": -30.0}},
+      "esperado": {"senales": {"repuve": 0, "precio": 15, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 85, "riesgo": "green"},
+      "calculo": "-30 % es «sospechosamente barato» (umbral inclusivo, S4) → 15 → 85"
+    },
+    {
+      "id": "G09-precio-apenas-arriba-de-menos-30",
+      "entrada": {"precio": {"fair": 200000, "delta_pct": -29.99}},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 100, "riesgo": "green"},
+      "calculo": "-29.99 % no llega al umbral → 0"
+    },
+    {
+      "id": "G10-precio-exactamente-mas-30",
+      "entrada": {"precio": {"fair": 230000, "delta_pct": 30.0}},
+      "esperado": {"senales": {"repuve": 0, "precio": 10, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 90, "riesgo": "green"},
+      "calculo": "+30 % es sobreprecio (inclusivo) → 10 → 90"
+    },
+    {
+      "id": "G11-precio-mas-29-9",
+      "entrada": {"precio": {"fair": 230000, "delta_pct": 29.9}},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 100, "riesgo": "green"},
+      "calculo": "+29.9 % → 0"
+    },
+    {
+      "id": "G12-sin-precio-justo",
+      "entrada": {"precio": {"fair": null, "delta_pct": -60.0}},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 100, "riesgo": "green"},
+      "calculo": "sin precio justo no hay castigo aunque venga un delta (S4)"
+    },
+    {
+      "id": "G13-tope-fotos-altas",
+      "entrada": {"fotos": ["high", "high", "high", "high"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 30, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 70, "riesgo": "green"},
+      "calculo": "4 altas × 10 = 40, tope 30 → 70"
+    },
+    {
+      "id": "G14-topes-independientes-fotos-y-descripcion",
+      "entrada": {"fotos": ["high", "high", "high", "high"], "descripcion": ["high", "high", "high", "high"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 30, "descripcion": 30, "vendedor": 0, "vin": 0}, "score": 40, "riesgo": "yellow"},
+      "calculo": "cada categoría tiene su tope: 30 + 30 = 60 → 40, amarillo (sin interruptor)"
+    },
+    {
+      "id": "G15-tope-medias",
+      "entrada": {"descripcion": ["medium", "medium", "medium", "medium", "medium", "medium"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 15, "vendedor": 0, "vin": 0}, "score": 85, "riesgo": "green"},
+      "calculo": "6 medias × 3 = 18, tope 15 → 85"
+    },
+    {
+      "id": "G16-tope-bajas",
+      "entrada": {"fotos": ["low", "low", "low", "low", "low", "low", "low"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 5, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 95, "riesgo": "green"},
+      "calculo": "7 bajas × 1 = 7, tope 5 → 95"
+    },
+    {
+      "id": "G17-vendedor-topes-y-bajas-informativas",
+      "entrada": {"vendedor": ["high", "high", "high", "medium", "medium", "medium", "medium", "low", "low", "low"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 45, "vin": 0}, "score": 55, "riesgo": "yellow"},
+      "calculo": "3 altas × 15 = 45 → tope 30; 4 medias × 5 = 20 → tope 15; bajas 0 (S6) → 45 → 55"
+    },
+    {
+      "id": "G18-vin-alta-interruptor",
+      "entrada": {"vin": ["high"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 25}, "score": 75, "riesgo": "red"},
+      "calculo": "VIN alta 25 → 75 (verde por número) pero rojo por interruptor (S7)"
+    },
+    {
+      "id": "G19-vin-tope-altas",
+      "entrada": {"vin": ["high", "high", "high"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 50}, "score": 50, "riesgo": "red"},
+      "calculo": "3 altas × 25 = 75, tope 50 → 50, rojo"
+    },
+    {
+      "id": "G20-vin-tope-medias",
+      "entrada": {"vin": ["medium", "medium", "medium"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 16}, "score": 84, "riesgo": "green"},
+      "calculo": "3 medias × 8 = 24, tope 16 → 84"
+    },
+    {
+      "id": "G21-vin-alta-y-media",
+      "entrada": {"vin": ["high", "medium"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 25}, "score": 75, "riesgo": "red"},
+      "calculo": "con alguna alta las medias no suman: 25 → 75, rojo"
+    },
+    {
+      "id": "G22-vin-bajas",
+      "entrada": {"vin": ["low", "low"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 0, "fotos": 0, "descripcion": 0, "vendedor": 0, "vin": 0}, "score": 100, "riesgo": "green"},
+      "calculo": "bajas informativas (año ±1) → 0"
+    },
+    {
+      "id": "G23-todo-al-maximo",
+      "entrada": {"repuve": {"queried": true, "is_stolen": true, "has_legal_status": false}, "precio": {"fair": 200000, "delta_pct": -50.0}, "fotos": ["high", "high", "high", "high", "medium", "medium", "medium", "medium", "medium", "medium", "low", "low", "low", "low", "low", "low"], "descripcion": ["high", "high", "high", "high", "medium", "medium", "medium", "medium", "medium", "medium", "low", "low", "low", "low", "low", "low"], "vendedor": ["high", "high", "high", "medium", "medium", "medium", "medium"], "vin": ["high", "high", "high"]},
+      "esperado": {"senales": {"repuve": 50, "precio": 15, "fotos": 50, "descripcion": 50, "vendedor": 45, "vin": 50}, "score": 0, "riesgo": "red"},
+      "calculo": "50 + 15 + (30+15+5) + (30+15+5) + (30+15) + 50 = 260 → max(0, -160) = 0 (S8)"
+    },
+    {
+      "id": "G24-estafa-clasica-sin-robo",
+      "entrada": {"repuve": {"queried": true, "is_stolen": false, "has_legal_status": true}, "precio": {"fair": 250000, "delta_pct": -40.0}, "descripcion": ["high", "high"], "vendedor": ["high"], "fotos": ["medium"]},
+      "esperado": {"senales": {"repuve": 0, "precio": 15, "fotos": 3, "descripcion": 20, "vendedor": 15, "vin": 0}, "score": 47, "riesgo": "yellow"},
+      "calculo": "barato -40 % 15 + foto media 3 + extranjero y anticipo (2 altas) 20 + cuenta nueva 15 = 53 → 47 amarillo (ver observación abierta en docs/reglas.md)"
+    }
+  ]
+}

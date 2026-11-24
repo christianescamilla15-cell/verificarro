@@ -1,0 +1,75 @@
+{
+  "descripcion": "Oráculo del precio justo: mediana de comparables con la escalera de tolerancias (año ±2/kms ±30 % → ±3/±50 % → ±5/±100 %; se sube de escalón con menos de 5), percentiles 10/90 por interpolación lineal y delta = (precio - justo) / justo × 100. Cada caso calculado A MANO; «calculo» muestra la cuenta. «precio_en_score» es el castigo de la regla S4 para ese delta.",
+  "casos": [
+    {
+      "id": "P01-cinco-en-el-primer-escalon",
+      "anuncio": {"year": 2018, "kms": 80000, "precio": 230000},
+      "comparables": [[210000, 2018, 75000], [220000, 2018, 80000], [230000, 2018, 85000], [240000, 2017, 90000], [250000, 2019, 70000]],
+      "esperado": {"justo": 230000, "p10": 214000, "p90": 246000, "delta_pct": 0.0, "n": 5, "precio_en_score": 0},
+      "calculo": "todos en ±2 años y ±30 % kms; mediana 230000; p10 = 210000 + 0.4×10000; p90 = 240000 + 0.6×10000"
+    },
+    {
+      "id": "P02-cantidad-par-y-sobreprecio-exacto-30",
+      "anuncio": {"year": 2019, "kms": 60000, "precio": 299000},
+      "comparables": [[200000, 2019, 55000], [210000, 2020, 60000], [220000, 2018, 65000], [240000, 2019, 50000], [250000, 2021, 70000], [260000, 2017, 62000]],
+      "esperado": {"justo": 230000, "p10": 205000, "p90": 255000, "delta_pct": 30.0, "n": 6, "precio_en_score": 10},
+      "calculo": "6 en el primer escalón; mediana (220000+240000)/2 = 230000; p10 en k=0.5, p90 en k=4.5; (299000-230000)/230000 = +30 % → sobreprecio"
+    },
+    {
+      "id": "P03-sube-al-segundo-escalon",
+      "anuncio": {"year": 2018, "kms": 80000, "precio": 200000},
+      "comparables": [[200000, 2018, 80000], [210000, 2015, 110000], [220000, 2015, 115000], [230000, 2021, 45000], [240000, 2021, 50000]],
+      "esperado": {"justo": 220000, "p10": 204000, "p90": 236000, "delta_pct": -9.0909, "n": 5, "precio_en_score": 0},
+      "calculo": "escalón 1 sólo admite el 2018; escalón 2 (±3 años, kms 40000-120000) admite los 5; mediana 220000"
+    },
+    {
+      "id": "P04-sube-al-tercer-escalon",
+      "anuncio": {"year": 2018, "kms": 80000, "precio": 150000},
+      "comparables": [[180000, 2013, 150000], [185000, 2023, 20000], [190000, 2016, 130000], [195000, 2020, 140000], [200000, 2014, 100000]],
+      "esperado": {"justo": 190000, "p10": 182000, "p90": 198000, "delta_pct": -21.0526, "n": 5, "precio_en_score": 0},
+      "calculo": "escalones 1 y 2: 0 (los años cercanos traen 130-140 mil km); escalón 3 (±5, kms ≤ 160000): los 5"
+    },
+    {
+      "id": "P05-menos-de-cinco-tras-el-ultimo-escalon",
+      "anuncio": {"year": 2016, "kms": 90000, "precio": 120000},
+      "comparables": [[170000, 2012, 95000], [180000, 2020, 85000], [400000, 2026, 1000]],
+      "esperado": {"justo": 175000, "p10": 171000, "p90": 179000, "delta_pct": -31.4286, "n": 2, "precio_en_score": 15},
+      "calculo": "el 2026 queda fuera de ±5 años; se usan los 2 que entran: mediana 175000; -31.4 % → barato"
+    },
+    {
+      "id": "P06-ningun-comparable-del-mismo-rango-de-anios",
+      "anuncio": {"year": 2008, "kms": 150000, "precio": 95000},
+      "comparables": [[300000, 2019, 60000], [310000, 2020, 50000], [320000, 2021, 40000], [330000, 2022, 30000], [340000, 2023, 20000]],
+      "esperado": {"justo": null, "p10": null, "p90": null, "delta_pct": null, "n": 0, "precio_en_score": 0},
+      "calculo": "ningún comparable en 2003-2013: no hay precio justo (contrato del módulo). DEFECTO corregido: antes usaba los 5 autos de 2019-2023 → justo 320000, -70 % y castigo de 15"
+    },
+    {
+      "id": "P07-auto-nuevo-sin-filtro-de-kms",
+      "anuncio": {"year": 2025, "kms": 0, "precio": 500000},
+      "comparables": [[490000, 2025, 100], [500000, 2025, 50], [510000, 2025, 10], [520000, 2024, 5000], [530000, 2025, 0]],
+      "esperado": {"justo": 510000, "p10": 494000, "p90": 526000, "delta_pct": -1.9608, "n": 5, "precio_en_score": 0},
+      "calculo": "kms 0 en el anuncio = sin filtro de kms; mediana 510000"
+    },
+    {
+      "id": "P08-anio-desconocido-sin-filtro-de-anio",
+      "anuncio": {"year": 0, "kms": 80000, "precio": 240000},
+      "comparables": [[200000, 2010, 80000], [220000, 2011, 80000], [240000, 2012, 80000], [260000, 2013, 80000], [280000, 2014, 80000]],
+      "esperado": {"justo": 240000, "p10": 208000, "p90": 272000, "delta_pct": 0.0, "n": 5, "precio_en_score": 0},
+      "calculo": "año 0 = sin filtro de año; mediana 240000"
+    },
+    {
+      "id": "P09-descarta-precio-o-anio-cero",
+      "anuncio": {"year": 2018, "kms": 80000, "precio": 230000},
+      "comparables": [[0, 2018, 80000], [220000, 0, 80000], [230000, 2018, 80000]],
+      "esperado": {"justo": 230000, "p10": 230000, "p90": 230000, "delta_pct": 0.0, "n": 1, "precio_en_score": 0},
+      "calculo": "precio 0 y año 0 no son comparables; queda 1"
+    },
+    {
+      "id": "P10-sin-comparables",
+      "anuncio": {"year": 2018, "kms": 80000, "precio": 230000},
+      "comparables": [],
+      "esperado": {"justo": null, "p10": null, "p90": null, "delta_pct": null, "n": 0, "precio_en_score": 0},
+      "calculo": "sin inventario no hay precio justo ni castigo"
+    }
+  ]
+}
