@@ -6,7 +6,8 @@ subían el paquete). Este script falla si el reporte de una herramienta no prueb
     python3 herramientas/verificar_reportes.py trivy trivy.json
     python3 herramientas/verificar_reportes.py sbom sbom.spdx.json
     python3 herramientas/verificar_reportes.py pytest reporte.xml
-    python3 herramientas/verificar_reportes.py depurar-sarif semgrep.sarif   # quita lo suprimido en el código
+    # quita lo suprimido en el código:
+    python3 herramientas/verificar_reportes.py depurar-sarif semgrep.sarif
 """
 from __future__ import annotations
 
