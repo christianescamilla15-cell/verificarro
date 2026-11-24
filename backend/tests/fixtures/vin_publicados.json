@@ -1,0 +1,35 @@
+{
+  "fuente": "Dígito verificador (posición 9) según 49 CFR 565.15(c) (NHTSA), que sigue ISO 3779: valores de la Tabla III, pesos de la Tabla IV, resto 10 = «X» (Tabla V).",
+  "publicados": [
+    {
+      "vin": "1G4AH59H45G118341",
+      "digito": "4",
+      "fuente": "49 CFR 565.15(c)(5), Tabla VI: ejemplo resuelto (suma 411, resto 4)"
+    },
+    {
+      "vin": "1M8GDM9AXKP042788",
+      "digito": "X",
+      "fuente": "Wikipedia «Vehicle identification number», cálculo del dígito verificador (suma 351, resto 10)"
+    },
+    {
+      "vin": "5GZCZ43D13S812715",
+      "digito": "1",
+      "fuente": "Wikipedia «Vehicle identification number», ejemplo de VIN válido"
+    },
+    {
+      "vin": "11111111111111111",
+      "digito": "1",
+      "fuente": "Wikipedia «Vehicle identification number», caso de prueba (diecisiete unos)"
+    }
+  ],
+  "europeos_sin_digito_norteamericano": [
+    {
+      "vin": "WP0ZZZ99ZTS392124",
+      "fuente": "Wikipedia: VIN de Porsche que no pasa la verificación norteamericana (Europa no la exige)"
+    },
+    {
+      "vin": "KLATF08Y1VB363636",
+      "fuente": "Wikipedia: VIN de GM Daewoo que no pasa la verificación norteamericana"
+    }
+  ]
+}

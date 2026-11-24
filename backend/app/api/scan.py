@@ -29,6 +29,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from app.analyzers.plates import is_valid_plate, normalize_plate
 from app.analyzers.rules_version import current_rules_version
 from app.db.models import ReportRecord, ReportStatus
 from app.db.session import SessionDep
@@ -419,8 +420,8 @@ async def _resolve_plate_and_vin(
         )
 
     if body.manual_plate:
-        plate = _normalize(body.manual_plate)
-        if not (5 <= len(plate) <= 7):
+        plate = normalize_plate(body.manual_plate)
+        if not is_valid_plate(plate):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="La placa debe tener entre 5 y 7 caracteres alfanuméricos.",

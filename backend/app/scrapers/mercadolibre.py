@@ -29,6 +29,7 @@ from bs4 import BeautifulSoup
 
 from app.config import get_settings
 from app.models.report import ListingData, Source
+from app.scrapers.money import mxn_amount
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -261,11 +262,10 @@ def _extract_price(soup: BeautifulSoup, json_ld: dict[str, Any]) -> float:
         el = soup.select_one(sel)
         if not el:
             continue
-        raw = el.get("content") or el.get_text(strip=True)
-        try:
-            return float(raw.replace(",", "").replace(".", "").replace("$", ""))
-        except (TypeError, ValueError):
-            continue
+        # `content` de itemprop trae «185000.00»: quitar todos los puntos lo volvía 18,500,000.
+        amount = mxn_amount(el.get("content") or el.get_text(strip=True))
+        if amount:
+            return amount
     return 0.0
 
 
