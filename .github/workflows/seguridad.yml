@@ -50,9 +50,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0        # toda la historia: un secreto borrado sigue en Git
-      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # Imagen oficial con versión fija (la misma que .pre-commit-config.yaml). Se corre con el usuario del
+      # runner para que git no rechace el árbol montado por «dubious ownership».
+      - name: gitleaks sobre toda la historia
+        shell: bash             # bash con pipefail: el código de salida de gitleaks sobrevive al tee
+        run: >-
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo"
+          ghcr.io/gitleaks/gitleaks:v8.21.2 git /repo --redact --verbose --exit-code 1
+          2>&1 | tee gitleaks.log
+      # La acción oficial termina en verde aunque no haya escaneado un solo commit: se exige verlo en el log.
+      - name: probar que escaneó commits
+        if: always()
+        run: grep -Eq '[1-9][0-9]* commits scanned' gitleaks.log
 
   codeql:
     name: SAST (CodeQL)
