@@ -146,8 +146,8 @@ prueba en PostgreSQL real, con el entrelazado forzado por candados (sin `sleep`)
 | Placas NOM-001-SCT-2-2016 | 32 entidades × primera y última serie + 8 configuraciones de la Tabla C | `backend/tests/fixtures/placas_nom_001_sct_2_2016.json` |
 | VIN publicados | 4 con su dígito (49 CFR 565.15(c)(5) y literatura) + 2 europeos sin dígito norteamericano | `backend/tests/fixtures/vin_publicados.json` |
 | Precios escritos / banderas con faltas | 17 variantes de precio · 10 banderas con falta de ortografía + 3 anuncios legítimos sin banderas graves | `backend/tests/test_formatos_reales.py` |
-| Defectos reproducidos y corregidos en esta ronda | 11 (lista en el historial de Git de la rama `calidad/aportes-25nov`) | — |
-| Pruebas | backend 905 (+182) · PostgreSQL 16 · E2E 14 escenarios + 1 comprobación · front 46 | CI: `pruebas`, `integracion-pg`, `e2e`, `front` |
+| Defectos reproducidos y corregidos en esta ronda | 12, cada uno con su prueba de regresión (mensajes de commit de la rama `calidad/aportes-25nov`) | — |
+| Pruebas | backend 907 (antes 723) · PostgreSQL 16 · E2E 14 escenarios + 1 comprobación · front 46 | CI: `pruebas`, `integracion-pg`, `e2e`, `front` |
 
 ## 11. Configuración por ambiente
 

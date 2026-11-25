@@ -81,7 +81,7 @@ docker compose up -d
 ## Pruebas
 
 ```bash
-# Backend: 905 pruebas + 2 en vivo (omitidas salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1), ~30 s, sin red
+# Backend: 907 pruebas + 2 en vivo (omitidas salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1), ~30 s, sin red
 cd backend && python -m pytest -q --cov=app
 
 # Integración contra PostgreSQL real: migraciones, concurrencia, longitudes (ver backend/tests/pg/conftest.py)
