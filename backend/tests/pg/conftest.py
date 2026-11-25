@@ -5,18 +5,19 @@ candados de fila ni el nivel de aislamiento READ COMMITTED de PostgreSQL, y crea
 `Base.metadata.create_all` en lugar de las migraciones. Las trampas que viven en esa diferencia sólo se ven
 aquí.
 
-- `VERIFICARRO_PG_URL` apunta a la base administrativa (`postgresql+asyncpg://usuario:clave@host:puerto/base`);
-  el usuario debe poder crear bases (el `POSTGRES_USER` del contenedor oficial puede).
+- `VERIFICARRO_PG_URL` apunta a la base administrativa (`postgresql+asyncpg://usuario@host:puerto/base`); el
+  usuario debe poder crear bases (el `POSTGRES_USER` del contenedor oficial puede).
 - Se crean dos bases desechables: `vf_pruebas` (migrada UNA vez a `head` con Alembic y vaciada antes de cada
   prueba) y `vf_migraciones` (cada prueba de migraciones la recrea desde cero).
 - El esquema SIEMPRE sale de las migraciones, nunca de `create_all`: así se prueba lo que corre en producción.
 
 Correr local:
 
-    docker run -d --name vf-pg -e POSTGRES_USER=verificarro -e POSTGRES_PASSWORD=solo-para-pruebas \
-        -e POSTGRES_DB=verificarro -p 127.0.0.1:55439:5432 postgres:16
-    VERIFICARRO_PG_URL=postgresql+asyncpg://verificarro:solo-para-pruebas@127.0.0.1:55439/verificarro \
-        pytest -m pg tests/pg
+    docker run -d --name vf-pg -e POSTGRES_USER=verificarro -e POSTGRES_DB=verificarro \
+        -e POSTGRES_HOST_AUTH_METHOD=trust -p 127.0.0.1:55439:5432 postgres:16
+    VERIFICARRO_PG_URL=postgresql+asyncpg://verificarro@127.0.0.1:55439/verificarro pytest -m pg tests/pg
+
+(Base efímera con autenticación «trust», como en el CI: ninguna cadena de conexión lleva contraseña.)
 """
 
 from __future__ import annotations
