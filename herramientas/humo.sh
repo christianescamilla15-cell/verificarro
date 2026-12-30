@@ -4,6 +4,7 @@
 #   herramientas/humo.sh <url-api> [url-front]
 #   herramientas/humo.sh https://verificarro-api.onrender.com https://verificarro.mx
 #
+# Con HUMO_COMMIT (7 letras) espera primero, hasta 20 minutos, a que la API publicada sea ésa.
 # Render Starter puede tardar en despertar: cada llamada espera hasta HUMO_TIMEOUT segundos (90 por omisión).
 set -uo pipefail
 
@@ -19,6 +20,18 @@ falla() { echo "  FALLA $1"; fallas=$((fallas + 1)); }
 
 echo "humo: API ${API}"
 
+if [ -n "${HUMO_COMMIT:-}" ]; then
+  for _ in $(seq 1 60); do
+    curl -fsS --max-time "$TIMEOUT" "${API}/health" 2>/dev/null | grep -q "\"commit\":\"${HUMO_COMMIT}\"" && break
+    sleep 20
+  done
+  if curl -fsS --max-time "$TIMEOUT" "${API}/health" 2>/dev/null | grep -q "\"commit\":\"${HUMO_COMMIT}\""; then
+    ok "publicada la versión ${HUMO_COMMIT}"
+  else
+    falla "la API publicada no es ${HUMO_COMMIT}: revisa el despliegue en Render"
+  fi
+fi
+
 salud="$(curl -fsS --max-time "$TIMEOUT" "${API}/health" 2>&1)"
 if printf '%s' "$salud" | grep -q '"status":"ok"'; then
   version="$(printf '%s' "$salud" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p')"
@@ -32,6 +45,13 @@ if printf '%s' "$config" | grep -q '"basic_mxn"'; then
   ok "/api/config publica precios"
 else
   falla "/api/config: ${config:0:200}"
+fi
+
+sat="$(curl -sS --max-time "$TIMEOUT" "${API}/health/sat" 2>&1)"
+if printf '%s' "$sat" | grep -q '"sat":"ok"'; then
+  ok "/health/sat: el servidor llega al SAT"
+else
+  falla "/health/sat: ${sat:0:200}"
 fi
 
 # Un endpoint protegido debe rechazar sin credenciales (prueba que la app real, no un proxy, contesta).
