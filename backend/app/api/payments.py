@@ -9,7 +9,9 @@ Flow completo:
 2. `POST /api/payments/webhook` — MP llama aquí cuando hay actualización.
    Backend valida con `MP_WEBHOOK_SECRET` (si está set), consulta MP
    por el payment_id real, valida que `external_reference` coincida y
-   actualiza `Payment.status=paid` (o failed según `mp_status`).
+   actualiza `Payment.status=paid` (o failed según `mp_status`). Si MP no
+   contesta la consulta, respondemos 503 para que reintente el aviso; y si
+   el aviso se pierde del todo, `payment_sync` concilia por su cuenta.
 
 3. `GET /api/payments/{external_reference}` — frontend hace polling
    después del checkout. Devuelve el estado del Payment + el reporte
@@ -19,12 +21,13 @@ Flow completo:
 import hashlib
 import hmac
 import logging
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import BaseModel, Field, HttpUrl, field_validator
 from sqlalchemy import select
 
 from app.api.auth import get_optional_user
@@ -42,6 +45,10 @@ from app.services.mercadopago import (
     get_payment_info,
     get_preapproval_info,
 )
+from app.services.payment_sync import (
+    apply_payment_info,
+    reconcile_while_buyer_waits,
+)
 from app.services.report_generator import (
     generate_report_for_payment,
     unlock_report_for_payment,
@@ -53,6 +60,8 @@ router = APIRouter(tags=["payments"])
 
 # DI shortcut para inyectar Settings en endpoints (MOD-017)
 SettingsDep = Annotated[Settings, Depends(get_settings)]
+
+_VISITANTE = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 
 class CheckoutRequest(BaseModel):
@@ -94,6 +103,16 @@ class CheckoutRequest(BaseModel):
             "es None, usamos un placeholder genérico."
         ),
     )
+    visitante: str | None = Field(
+        default=None,
+        description="Id aleatorio de la visita, para medir cuántas visitas terminan en pago. No identifica a nadie.",
+    )
+
+    @field_validator("visitante", mode="before")
+    @classmethod
+    def _visitante_raro_se_descarta(cls, v: Any) -> str | None:
+        # El seguimiento nunca puede costar una venta: si no tiene la forma esperada se ignora, no se rechaza.
+        return v if isinstance(v, str) and _VISITANTE.fullmatch(v) else None
 
 
 # Planes mensuales fuera de venta desde el 30-dic-2026: cobraban sin entregar
@@ -217,6 +236,7 @@ async def checkout(
                 "report_id": req.report_id,
                 "listing_url": str(req.listing_url) if req.listing_url else None,
                 "tier": req.tier,
+                "visitante": req.visitante,
             },
         )
     except RuntimeError as exc:
@@ -235,7 +255,7 @@ async def checkout(
         sandbox_init_point=pref.sandbox_init_point,
         amount_mxn=amount,
         tier=req.tier,
-        polling_token=_make_polling_token(payment.id, external_ref),
+        polling_token=make_polling_token(payment.id, external_ref),
     )
 
 
@@ -339,7 +359,7 @@ async def subscribe(
         external_reference=result.external_reference,
         amount_mxn=amount,
         tier=req.tier,
-        polling_token=_make_polling_token(
+        polling_token=make_polling_token(
             result.preapproval_id, result.external_reference,
         ),
         activation_note=(
@@ -404,83 +424,29 @@ async def webhook(
     try:
         info = await get_payment_info(str(mp_id))
     except RuntimeError as exc:
-        logger.warning("No pude consultar payment %s: %s", mp_id, exc)
-        return {"ok": True, "ignored": "lookup-failed"}
+        # Contestar 200 aquí perdía el pago: MP daba el aviso por entregado y nadie volvía a preguntar.
+        logger.warning("No pude consultar payment %s: %s — se pide reintento", mp_id, exc)
+        raise _retry_later() from exc
 
-    if not info.external_reference:
-        logger.warning(
-            "Payment %s no tiene external_reference, ignorando", mp_id
-        )
-        return {"ok": True, "ignored": "no-external-reference"}
-
-    result = await session.execute(
-        select(Payment).where(
-            Payment.mp_external_reference == info.external_reference
-        )
-    )
-    payment = result.scalar_one_or_none()
-    if not payment:
-        logger.warning(
-            "external_reference %s no existe en DB", info.external_reference
-        )
-        return {"ok": True, "ignored": "unknown-external-reference"}
-
-    # Mapeo de estados MP → nuestros
-    new_status = _map_mp_status(info.status)
-    if new_status == payment.status:
-        return {"ok": True, "ignored": "idempotent-duplicate"}
-
-    # Máquina de estados: un webhook atrasado (p. ej. la ficha OXXO
-    # pendiente de un intento previo) no puede regresar un pago acreditado.
-    # Respondemos 200 para que MP no reintente.
-    if not can_transition(payment.status, new_status):
-        logger.warning(
-            "Payment %s: transición inválida %s → %s (mp_payment=%s) ignorada",
-            payment.id, payment.status.value, new_status.value, info.payment_id,
-        )
-        return {"ok": True, "ignored": "invalid-transition"}
-
-    # M-3: amount verification antes de aceptar PAID. Si el `transaction_amount`
-    # que MP reporta NO coincide con lo que cobramos en checkout, alguien creó
-    # una preferencia barata con nuestro `external_reference` para desbloquear
-    # un reporte caro. Tolerancia 0.01 para evitar floating-point edge cases.
-    if (
-        new_status == PaymentStatus.PAID
-        and info.transaction_amount is not None
-        and abs(info.transaction_amount - payment.amount_mxn) > 0.01
-    ):
-        logger.warning(
-            "Payment %s rechazado por amount mismatch: esperado=%s "
-            "MP-reportado=%s — posible intento de fraude",
-            payment.id, payment.amount_mxn, info.transaction_amount,
-        )
-        return {"ok": True, "ignored": "amount-mismatch"}
-
-    extra: dict[str, Any] = {"mp_payment_id": info.payment_id}
-    if new_status == PaymentStatus.PAID:
-        extra["paid_at"] = datetime.now(UTC)
-    if not await transition_if_unchanged(session, payment, new_status, **extra):
-        # Otra entrega del mismo webhook ya movió el pago: ella encola el pipeline, ésta no.
-        logger.info(
-            "Payment %s: otra entrega del webhook ya aplicó %s; no se re-encola",
-            payment.id, new_status.value,
-        )
-        return {"ok": True, "ignored": "concurrent-duplicate"}
-    if new_status == PaymentStatus.PAID:
+    aplicado = await apply_payment_info(session, info, via="aviso")
+    if aplicado.entregar and aplicado.payment_id:
         # Encolamos generación. Si el Payment está enlazado con un
         # preview Report (scan-first flow) reescribimos ese registro;
         # si no hay preview (legacy), creamos un ReportRecord nuevo.
-        has_preview = await _payment_has_preview(session, payment.id)
         task = (
-            unlock_report_for_payment if has_preview
+            unlock_report_for_payment if aplicado.has_preview
             else generate_report_for_payment
         )
-        background.add_task(task, payment.id)
-        logger.info(
-            "Payment %s confirmado — %s encolado",
-            payment.id, task.__name__,
-        )
-    return {"ok": True, "status": new_status.value}
+        background.add_task(task, aplicado.payment_id)
+        logger.info("Payment %s — %s encolado", aplicado.payment_id, task.__name__)
+    return aplicado.respuesta()
+
+
+def _retry_later() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="No pudimos consultar a Mercado Pago; reintenta el aviso.",
+    )
 
 
 async def _handle_preapproval_webhook(
@@ -507,9 +473,9 @@ async def _handle_preapproval_webhook(
         info = await get_preapproval_info(preapproval_id)
     except RuntimeError as exc:
         logger.warning(
-            "No pude consultar preapproval %s: %s", preapproval_id, exc,
+            "No pude consultar preapproval %s: %s — se pide reintento", preapproval_id, exc,
         )
-        return {"ok": True, "ignored": "lookup-failed"}
+        raise _retry_later() from exc
 
     if not info.external_reference:
         logger.warning(
@@ -575,17 +541,6 @@ def _map_preapproval_status(mp_status: str) -> PaymentStatus:
     return PaymentStatus.PENDING
 
 
-async def _payment_has_preview(session, payment_id: str) -> bool:
-    """True si el Payment tiene un ReportRecord preview enlazado."""
-    result = await session.execute(
-        select(ReportRecord.id).where(
-            ReportRecord.payment_id == payment_id,
-            ReportRecord.status == ReportStatus.PREVIEW,
-        )
-    )
-    return result.scalar_one_or_none() is not None
-
-
 @router.get(
     "/payments/{external_reference}", response_model=PaymentStatusResponse
 )
@@ -617,12 +572,16 @@ async def payment_status(
             detail="Pago no encontrado",
         )
 
-    expected = _make_polling_token(payment.id, external_reference)
+    expected = make_polling_token(payment.id, external_reference)
     if not token or not hmac.compare_digest(expected, token):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Polling token inválido o ausente",
         )
+
+    if payment.status == PaymentStatus.PENDING and payment.tier not in RETIRED_TIERS:
+        # Está esperando su reporte: si el aviso de MP no llegó, no hay que hacerlo esperar a la vuelta de 10 minutos.
+        reconcile_while_buyer_waits(payment.id, external_reference)
 
     report_id: str | None = None
     report_status: str | None = None
@@ -656,7 +615,7 @@ async def payment_status(
 # Helpers
 
 
-def _make_polling_token(payment_id: str, external_reference: str) -> str:
+def make_polling_token(payment_id: str, external_reference: str) -> str:
     """HMAC-SHA256 stateless del payment_id + external_reference.
 
     Usado por `/payments/{ref}?token=X` para validar que solo el cliente
@@ -684,21 +643,6 @@ def _amount_for_tier(tier: str, settings) -> float:
         "search": settings.price_search_mxn,
         "dealer": settings.price_dealer_mxn,
     }.get(tier, settings.price_basic_mxn)
-
-
-def _map_mp_status(mp_status: str) -> PaymentStatus:
-    """Mapea estados de MP → `PaymentStatus` interno.
-
-    MP devuelve: approved, pending, in_process, rejected, refunded,
-    cancelled, charged_back. Consolidamos en 4 estados internos.
-    """
-    if mp_status == "approved":
-        return PaymentStatus.PAID
-    if mp_status in {"refunded", "charged_back"}:
-        return PaymentStatus.REFUNDED
-    if mp_status in {"rejected", "cancelled"}:
-        return PaymentStatus.FAILED
-    return PaymentStatus.PENDING
 
 
 _WEBHOOK_REPLAY_WINDOW_SEC = 600  # 10 min — MP redelivers up to 5 min

@@ -59,6 +59,7 @@ class MpPaymentInfo:
     status_detail: str
     external_reference: str | None
     transaction_amount: float | None
+    visitante: str | None = None  # id aleatorio de la visita que empezó el pago (viaja en `metadata`)
 
 
 @dataclass(frozen=True)
@@ -316,11 +317,38 @@ async def get_payment_info(mp_payment_id: str) -> MpPaymentInfo:
             f"status={response.get('status')}"
         )
 
-    p = response["response"]
+    return _to_payment_info(response["response"])
+
+
+def _to_payment_info(p: dict[str, Any]) -> MpPaymentInfo:
     return MpPaymentInfo(
         payment_id=str(p["id"]),
         status=p.get("status", "unknown"),
         status_detail=p.get("status_detail", ""),
         external_reference=p.get("external_reference"),
         transaction_amount=p.get("transaction_amount"),
+        visitante=(p.get("metadata") or {}).get("visitante"),
     )
+
+
+async def search_payments(external_reference: str) -> list[MpPaymentInfo]:
+    """Pagos de Mercado Pago con esta referencia (puede haber varios: rechazado y reintento).
+
+    Usado por la conciliación. Tope de 10 s y un reintento: corre en segundo plano y vuelve a pasar en 10 minutos.
+    """
+
+    def _sync_search() -> dict[str, Any]:
+        from mercadopago.config import RequestOptions
+
+        return _get_sdk().payment().search(
+            {"external_reference": external_reference, "sort": "date_created", "criteria": "desc"},
+            RequestOptions(connection_timeout=10.0, max_retries=1),
+        )
+
+    try:
+        response = await asyncio.to_thread(_sync_search)
+    except Exception as exc:
+        raise RuntimeError(f"No pude buscar pagos en MP: {exc}") from exc
+    if response.get("status") != 200:
+        raise RuntimeError(f"MP devolvió error al buscar pagos: status={response.get('status')}")
+    return [_to_payment_info(p) for p in response["response"].get("results", [])]

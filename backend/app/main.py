@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -127,6 +128,12 @@ async def lifespan(_app: FastAPI):
     except Exception:  # noqa: BLE001
         logger.exception("Startup orphan recovery falló (no-bloqueante)")
 
+    # Conciliación con Mercado Pago: rescata pagos cuyo aviso no llegó. La primera vuelta es al arrancar.
+    conciliacion = None
+    if get_settings().mp_access_token:
+        from app.services.payment_sync import reconciliation_loop
+        conciliacion = asyncio.create_task(reconciliation_loop())
+
     # Opción B: defensive Chromium bootstrap. Si el deploy se saltó
     # `playwright install chromium`, el lifespan dispara la instalación
     # en background. NO bloquea el yield — el server queda live mientras
@@ -199,6 +206,9 @@ async def lifespan(_app: FastAPI):
         )
 
     yield
+
+    if conciliacion is not None:
+        conciliacion.cancel()
 
 
 def _rate_limit_handler(request, exc):  # noqa: ARG001

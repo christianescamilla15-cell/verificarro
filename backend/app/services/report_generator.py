@@ -37,8 +37,10 @@ reusa (`app/analyzers/rules_version.py`).
 from __future__ import annotations
 
 import asyncio
+import functools
 import hashlib
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -56,13 +58,32 @@ from app.services.email import send_report_email
 from app.services.pdf_report import generate_pdf
 from app.services.photo_fetcher import fetch_photos
 from app.services.pipeline import run_pipeline
+from app.services.seguimiento import avisar
 
 logger = logging.getLogger(__name__)
+
+# Entregas corriendo en este proceso. La recuperación las salta: re-encolar una que sigue viva no duplicaría el reporte
+# (lo impide el índice único), pero sí volvería a pagar el análisis con IA.
+_en_curso: set[str] = set()
+_tareas: set[asyncio.Task] = set()  # referencia fuerte: asyncio sólo guarda débiles
+
+
+def _marca_en_curso(entrega: Callable[[str], Awaitable[str | None]]) -> Callable[[str], Awaitable[str | None]]:
+    @functools.wraps(entrega)
+    async def envuelta(payment_id: str) -> str | None:
+        _en_curso.add(payment_id)
+        try:
+            return await entrega(payment_id)
+        finally:
+            _en_curso.discard(payment_id)
+
+    return envuelta
 
 
 CACHE_TTL_HOURS = 24
 
 
+@_marca_en_curso
 async def unlock_report_for_payment(payment_id: str) -> str | None:
     """Sube un ReportRecord de `preview` → `unlocked` corriendo el pipeline completo.
 
@@ -131,6 +152,8 @@ async def unlock_report_for_payment(payment_id: str) -> str | None:
                 )
                 preview.status = ReportStatus.UNLOCKED
                 await session.commit()
+                # Pagó y recibió sólo lo del preview: para quien opera esto es una entrega fallida.
+                avisar("entrega_fallo", referencia=payment.mp_external_reference, motivo="sin_analisis")
                 return preview.id
 
             # Photo dedup: post-procesa fotos con pHash para detectar
@@ -159,6 +182,7 @@ async def unlock_report_for_payment(payment_id: str) -> str | None:
                 preview.id,
                 payment_id,
             )
+            avisar("entrega_ok", referencia=payment.mp_external_reference)
 
             # Manda email con PDF adjunto si tenemos payer_email.
             # Failure tolerant: si SMTP falla, NO bloqueamos el unlock —
@@ -174,10 +198,12 @@ async def unlock_report_for_payment(payment_id: str) -> str | None:
             logger.exception(
                 "unlock: falló para payment %s", payment_id
             )
+            avisar("entrega_fallo", motivo="error")
             await session.rollback()
             return None
 
 
+@_marca_en_curso
 async def generate_report_for_payment(payment_id: str) -> str | None:
     """Genera el reporte para un Payment confirmado. Devuelve el
     `ReportRecord.id` en éxito, None en error.
@@ -252,7 +278,7 @@ async def generate_report_for_payment(payment_id: str) -> str | None:
                     payment_id=payment_id,
                 )
                 session.add(new_record)
-                return await _commit_or_existing(session, new_record, payment_id)
+                return await _commit_or_existing(session, new_record, payment)
 
             # No cache → corremos el pipeline
             req = _build_analyze_request(payment)
@@ -279,26 +305,29 @@ async def generate_report_for_payment(payment_id: str) -> str | None:
                 payment_id=payment_id,
             )
             session.add(record)
-            report_id = await _commit_or_existing(session, record, payment_id)
+            report_id = await _commit_or_existing(session, record, payment)
             logger.info("Reporte %s generado para payment %s",
                         report_id, payment_id)
             return report_id
 
         except Exception:
             logger.exception("Generación de reporte falló para %s", payment_id)
+            avisar("entrega_fallo", motivo="error")
             await session.rollback()
             return None
 
 
-async def _commit_or_existing(session, record: ReportRecord, payment_id: str) -> str:
+async def _commit_or_existing(session, record: ReportRecord, payment: Payment) -> str:
     """Confirma `record`; si otra corrida ya guardó el reporte de este pago, devuelve ése.
 
     Dos generaciones del mismo pago pueden pasar a la vez el chequeo «¿ya tiene reporte?» (webhook duplicado,
     recuperación tras reinicio). El índice único `uq_reports_payment_id` deja entrar sólo una; la otra no
     falla ni duplica: responde con el reporte que ganó.
     """
+    payment_id, referencia = payment.id, payment.mp_external_reference
     try:
         await session.commit()
+        avisar("entrega_ok", referencia=referencia)
         return record.id
     except IntegrityError:
         await session.rollback()
@@ -514,10 +543,12 @@ def _hash_listing(
 ORPHAN_RECOVERY_WINDOW_MIN = 30
 
 
-async def recover_orphan_paid_payments() -> list[str]:
+async def recover_orphan_paid_payments(min_age: timedelta = timedelta(0)) -> list[str]:
     """Detecta Payments PAID sin ReportRecord linked y re-encola sus
     pipelines. Llamado por el lifespan startup hook después de un boot
-    de Render para recuperar tareas perdidas durante un restart.
+    de Render para recuperar tareas perdidas durante un restart, y cada
+    10 minutos por la conciliación (`min_age` deja terminar a las que van
+    empezando; las que siguen corriendo en este proceso se saltan).
 
     Solo procesa Payments en `ORPHAN_RECOVERY_WINDOW_MIN` minutos
     recientes — más viejos se asumen abandonados/manualmente arreglados.
@@ -529,7 +560,8 @@ async def recover_orphan_paid_payments() -> list[str]:
     """
     factory = get_session_factory()
     async with factory() as session:
-        cutoff = datetime.now(UTC) - timedelta(minutes=ORPHAN_RECOVERY_WINDOW_MIN)
+        now = datetime.now(UTC)
+        cutoff = now - timedelta(minutes=ORPHAN_RECOVERY_WINDOW_MIN)
         # Subquery: payment_ids que ya tienen su reporte COMPLETO. Un preview ligado al pago (flujo
         # scan-first, el principal desde mayo) NO cuenta: si el reinicio cortó el unlock, el comprador pagó
         # y sigue viendo el preview. Antes este filtro excluía justo esos pagos y nunca se re-encolaban.
@@ -542,10 +574,11 @@ async def recover_orphan_paid_payments() -> list[str]:
             select(Payment).where(
                 Payment.status == PaymentStatus.PAID,
                 Payment.paid_at >= cutoff,
+                Payment.paid_at <= now - min_age,
                 not_(Payment.id.in_(already_reported)),
             )
         )
-        orphans = list(result.scalars().all())
+        orphans = [p for p in result.scalars().all() if p.id not in _en_curso]
 
     if not orphans:
         return []
@@ -570,7 +603,10 @@ async def recover_orphan_paid_payments() -> list[str]:
         task_fn = unlock_report_for_payment if has_preview else generate_report_for_payment
         # Encolamos en el event loop sin bloquear el startup. Cada
         # tarea ya es idempotente (re-checkea su estado al iniciar).
-        asyncio.create_task(task_fn(payment.id))
+        _en_curso.add(payment.id)  # desde ya: la tarea se anota sola hasta que arranca
+        tarea = asyncio.create_task(task_fn(payment.id))
+        _tareas.add(tarea)
+        tarea.add_done_callback(_tareas.discard)
         requeued.append(payment.id)
         logger.warning(
             "[ORPHAN-RECOVERY] payment=%s tier=%s — re-encolando %s "

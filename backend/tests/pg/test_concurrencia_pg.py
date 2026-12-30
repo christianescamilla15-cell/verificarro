@@ -24,6 +24,7 @@ from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus
 from app.db.models.payment import transition_if_unchanged
 from app.main import app
 from app.models.report import ListingData, PriceEstimate, Report, RepuveResult, RiskLevel, Source
+from app.services import payment_sync
 from app.services.mercadopago import MpPaymentInfo
 from app.services.report_generator import generate_report_for_payment
 
@@ -130,6 +131,39 @@ async def test_dos_entregas_simultaneas_del_webhook_encolan_el_pipeline_una_vez(
     assert generar.await_count == 1
     async with pg_factory() as s:
         assert (await s.get(Payment, pago_id)).status == PaymentStatus.PAID
+
+
+async def test_el_aviso_y_la_conciliacion_a_la_vez_entregan_una_sola_vez(pg_factory, pg_engine) -> None:
+    """El aviso atrasado de MP llega justo cuando la conciliación ya preguntó por el mismo pago."""
+    pago_id = await _pago(pg_factory, ref="ext-conc")
+    info = MpPaymentInfo(
+        payment_id="mp-1", status="approved", status_detail="accredited",
+        external_reference="ext-conc", transaction_amount=49.0,
+    )
+    candado = pg_factory()
+    await candado.execute(text("UPDATE payments SET tier = tier WHERE id = :id"), {"id": pago_id})
+
+    generar = AsyncMock(return_value="rep-1")
+    with (
+        patch("app.api.payments.get_payment_info", new=AsyncMock(return_value=info)),
+        patch("app.services.payment_sync.search_payments", new=AsyncMock(return_value=[info])),
+        patch("app.api.payments.generate_report_for_payment", new=generar),
+        patch("app.services.report_generator.generate_report_for_payment", new=generar),
+    ):
+        async with _cliente() as cliente:
+            aviso = asyncio.create_task(
+                cliente.post("/api/payments/webhook", json={"type": "payment", "data": {"id": "mp-1"}})
+            )
+            conciliacion = asyncio.create_task(payment_sync.reconcile_payment(pago_id, "ext-conc"))
+            await _esperar_bloqueadas(pg_engine, 2)
+            await candado.commit()
+            por_aviso = (await aviso).json()
+            salidas = sorted([por_aviso.get("status") or por_aviso.get("ignored"), await conciliacion])
+            await asyncio.gather(*payment_sync._tareas)
+    await candado.close()
+
+    assert salidas == ["concurrent-duplicate", "paid"]
+    assert generar.await_count == 1
 
 
 # ---------------------------------------------------------------------------

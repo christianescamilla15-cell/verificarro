@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
-from app.api.payments import _map_mp_status
+from app.services.payment_sync import map_mp_status as _map_mp_status
 from app.db.base import Base
 from app.db.models import Payment, PaymentStatus
 from app.db.session import get_async_session
@@ -402,8 +402,8 @@ def test_webhook_with_secret_tampered_payment_id_returns_401(client) -> None:
 
 def _polling_token_for(payment_id: str, external_ref: str) -> str:
     """Recomputa el polling_token con el JWT_SECRET de tests."""
-    from app.api.payments import _make_polling_token
-    return _make_polling_token(payment_id, external_ref)
+    from app.api.payments import make_polling_token
+    return make_polling_token(payment_id, external_ref)
 
 
 def test_payment_status_pending_returns_no_report(client, db_factory) -> None:

@@ -150,6 +150,15 @@ class Settings(BaseSettings):
         alias="MP_PENDING_URL",
     )
 
+    # --- Clave de operador ---
+    # Abre `POST /api/analyze` (análisis completo sin pago, sólo para soporte). Vacía = la ruta no existe para nadie.
+    operator_key: str = Field(default="", alias="OPERATOR_KEY")
+
+    # --- Seguimiento en vivo ---
+    # Base común que junta visitas, pagos y entregas. Vacía = no se manda nada. Ver app/services/seguimiento.py.
+    maquina_url: str = Field(default="", alias="MAQUINA_URL")
+    maquina_clave: str = Field(default="", alias="MAQUINA_CLAVE")
+
     # --- Pricing ---
     # Tier "search" y "dealer" son passes mensuales (~30 días de uso) que
     # requieren validación operacional manual hasta que implementemos

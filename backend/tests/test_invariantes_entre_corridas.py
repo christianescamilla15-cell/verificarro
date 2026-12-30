@@ -200,7 +200,7 @@ async def test_un_reporte_entregado_no_se_recalcula_con_reglas_nuevas(factory) -
 
 @pytest.mark.asyncio
 async def test_el_reporte_sin_preview_nace_desbloqueado_y_el_sondeo_lo_entrega(factory) -> None:
-    from app.api.payments import _make_polling_token
+    from app.api.payments import make_polling_token
 
     pago_id = await _pago(factory, "sin-preview", listing_url=URL)
     with patch("app.services.report_generator.run_pipeline", new=AsyncMock(return_value=_reporte(83, RiskLevel.GREEN))):
@@ -215,7 +215,7 @@ async def test_el_reporte_sin_preview_nace_desbloqueado_y_el_sondeo_lo_entrega(f
     try:
         with TestClient(app) as cliente:
             r = cliente.get(
-                "/api/payments/sin-preview", params={"token": _make_polling_token(pago_id, "sin-preview")}
+                "/api/payments/sin-preview", params={"token": make_polling_token(pago_id, "sin-preview")}
             )
     finally:
         app.dependency_overrides.pop(get_async_session, None)
