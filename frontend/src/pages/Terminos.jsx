@@ -137,20 +137,16 @@ export default function Terminos() {
               <strong>Premium</strong>: $99 MXN por reporte + soporte
               prioritario WhatsApp (pago único).
             </li>
-            <li>
-              <strong>Búsqueda Activa</strong>: $199 MXN/mes,
-              suscripción recurrente con hasta 50 reportes/mes.
-            </li>
-            <li>
-              <strong>Dealer</strong>: $1,499 MXN/mes, suscripción
-              recurrente con hasta 500 reportes/mes + acceso API.
-            </li>
           </ul>
           <p>
             Los pagos se procesan vía Mercado Pago. Aceptamos tarjeta
-            de crédito/débito, OXXO y SPEI. Las suscripciones
-            recurrentes se cobran automáticamente cada mes hasta que
-            las canceles.
+            de crédito/débito, OXXO y SPEI.
+          </p>
+          <p>
+            <strong>Planes mensuales</strong>: Búsqueda Activa y Dealer
+            ya no están a la venta. Si contrataste uno, se cobra cada
+            mes hasta que se cancele; escríbenos a hola@verificarro.mx
+            para cancelarlo.
           </p>
           <p>
             <strong>CFDI</strong>: si necesitas factura fiscal,
@@ -193,8 +189,7 @@ export default function Terminos() {
           </p>
           <ul>
             <li>
-              No automatizar el acceso al Servicio fuera de la API
-              oficial (tier Dealer). Scrapers, bots, o herramientas que
+              No automatizar el acceso al Servicio. Scrapers, bots, o herramientas que
               consuman el servicio sin autorización son detectados y
               bloqueados vía rate limiting.
             </li>

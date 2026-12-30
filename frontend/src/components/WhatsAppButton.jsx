@@ -79,7 +79,7 @@ function buildMessage(reportId, plate) {
     )
   }
   return (
-    'Hola Verificarro, vi su servicio y quiero información sobre el plan'
-    + ' Premium / Búsqueda activa / Dealer.'
+    'Hola Verificarro, vi su servicio y quiero información sobre los'
+    + ' reportes Básico y Premium.'
   )
 }

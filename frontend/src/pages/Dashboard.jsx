@@ -176,11 +176,6 @@ function SubscriptionCard({ subscription }) {
           este periodo
         </div>
       </div>
-      {!subscription.active && (
-        <Link to={`/checkout-tier?tier=${subscription.tier}`} className="primary">
-          Renovar plan
-        </Link>
-      )}
     </section>
   )
 }
