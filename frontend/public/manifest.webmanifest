@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "Verificarro",
+  "short_name": "Verificarro",
+  "description": "Checa el auto usado y su factura antes de pagar.",
+  "lang": "es-MX",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#06080d",
+  "theme_color": "#06080d",
+  "icons": [
+    { "src": "/icono-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icono-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icono-recortable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Escanear placa o factura", "short_name": "Escanear", "url": "/?escanear=1",
+      "icons": [{ "src": "/icono-192.png", "sizes": "192x192" }] }
+  ]
+}

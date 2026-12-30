@@ -153,3 +153,37 @@ def test_un_dato_raro_de_la_factura_no_impide_revisar_la_placa() -> None:
         "leido_de": "otro", "sobra": True,
     })
     assert raro.model_dump(exclude_none=True) == {"folio_fiscal_uuid": "x" * 36, "ano": "2018", "leido_de": "foto"}
+
+
+_FOTO = SmartScanResult(type="invoice", value="", confidence="high", notes="", extra={
+    "folio_fiscal_uuid": "", "total": 9.0, "marca": "Honda", "modelo": "Civic", "niv": "19XFC2F58JE000001",
+})
+
+
+@pytest.mark.asyncio
+async def test_la_camara_manda_el_texto_del_qr(factory) -> None:
+    """El teléfono ya leyó el QR; en el cuadro que manda puede no verse nítido y aun así cuenta."""
+    with patch("app.api.scan.smart_scan", new=AsyncMock(return_value=_FOTO)):
+        factura = await _escanear({"image_base64": "x" * 200, "invoice_qr": URL})
+    assert factura["detected_type"] == "invoice"
+    datos = factura["invoice_extra"]
+    assert (datos["folio_fiscal_uuid"], datos["total"], datos["marca"]) == (UUID, 250000.5, "Honda")
+
+
+@pytest.mark.asyncio
+async def test_la_segunda_foto_completa_el_auto_sin_tocar_lo_del_qr(factory) -> None:
+    with patch("app.api.scan.smart_scan", new=AsyncMock(side_effect=[RuntimeError, _FOTO])):
+        primera = await _escanear({"image_base64": "x" * 200, "invoice_qr": URL})
+        assert "marca" not in primera["invoice_extra"]
+        segunda = await _escanear({"image_base64": "x" * 200, "invoice_extra": primera["invoice_extra"]})
+    assert segunda["invoice_extra"] == {
+        **primera["invoice_extra"], "marca": "Honda", "modelo": "Civic", "niv": "19XFC2F58JE000001",
+    }
+
+
+@pytest.mark.asyncio
+async def test_otra_factura_no_hereda_el_auto_de_la_anterior(factory) -> None:
+    anterior = {"folio_fiscal_uuid": UUID.replace("1", "9"), "marca": "Nissan", "leido_de": "qr"}
+    with patch("app.api.scan.smart_scan", new=AsyncMock(side_effect=RuntimeError)):
+        nueva = await _escanear({"image_base64": "x" * 200, "invoice_qr": URL, "invoice_extra": anterior})
+    assert nueva["invoice_extra"]["folio_fiscal_uuid"] == UUID and "marca" not in nueva["invoice_extra"]

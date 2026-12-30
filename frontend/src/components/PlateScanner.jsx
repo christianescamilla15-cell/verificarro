@@ -4,6 +4,7 @@ import {
   AlertTriangle, ArrowLeft, RefreshCcw, Send, FileText, CheckCircle2,
 } from 'lucide-react'
 import { api } from '../lib/api.js'
+import { leerQrDeFactura } from '../lib/leerQr.js'
 import { pesos } from '../lib/pesos.js'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 import { analyzeFrame, extractLuma } from '../lib/frameAnalyzer.js'
@@ -41,6 +42,8 @@ const FRAME_POLL_INTERVAL_MS = 100          // 10fps de análisis
 const ANALYZE_W = 320                       // downscale para perf/batería
 const ANALYZE_H = 240
 
+const QR_POLL_MS = 250
+
 const seRevisaEnElSat = (f) => Boolean(f?.folio_fiscal_uuid && f.rfc_emisor && f.rfc_receptor && f.total)
 
 export default function PlateScanner({ onResult, onClose }) {
@@ -58,6 +61,8 @@ export default function PlateScanner({ onResult, onClose }) {
   const watcherStartedAtRef = useRef(0)
   const inFlightRef = useRef(false)
   const precheckInFlightRef = useRef(false)
+  const qrTimerRef = useRef(null)
+  const qrCanvasRef = useRef(null)
   // Recolecta el { status, message } de cada intento fallido para
   // mostrarle al user el detail tecnico cuando se agotan los 3 intentos.
   const attemptErrorsRef = useRef([])
@@ -78,6 +83,7 @@ export default function PlateScanner({ onResult, onClose }) {
   // Smart scanner: cuando detecta factura, almacenamos los datos
   // extraídos y mostramos un panel especial pidiendo placa/VIN.
   const [invoiceData, setInvoiceData] = useState(null)
+  const archivoFacturaRef = useRef(null)
 
   // La factura ya leída viaja con la placa o el NIV: así llega al reporte y se revisa en el SAT.
   const conFactura = (cuerpo) => (invoiceData ? { ...cuerpo, invoice_extra: invoiceData } : cuerpo)
@@ -87,6 +93,8 @@ export default function PlateScanner({ onResult, onClose }) {
       streamRef.current.getTracks().forEach((t) => t.stop())
       streamRef.current = null
     }
+    clearTimeout(qrTimerRef.current)
+    qrTimerRef.current = null
     stopWatcher()
   }
 
@@ -117,7 +125,7 @@ export default function PlateScanner({ onResult, onClose }) {
     setAutoReady(false)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' }, width: 1280, height: 720 },
+        video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } },
         audio: false,
       })
       streamRef.current = stream
@@ -126,6 +134,7 @@ export default function PlateScanner({ onResult, onClose }) {
       }
       // Arrancar el watcher de heurísticas en lugar del countdown ciego
       startAutoCaptureWatcher()
+      buscarQr()
     } catch (err) {
       setCameraError(err.message || 'No pudimos acceder a la cámara')
       setStage('mode')
@@ -154,6 +163,28 @@ export default function PlateScanner({ onResult, onClose }) {
       analyzeCanvasRef.current.height = ANALYZE_H
     }
     watcherTimerRef.current = setInterval(tickWatcher, FRAME_POLL_INTERVAL_MS)
+  }
+
+  /** Mientras la cámara está abierta busca el QR de la factura; si aparece, gana sobre todo lo demás. */
+  async function buscarQr() {
+    const video = videoRef.current
+    if (!streamRef.current || autoCaptureCancelRef.current) return
+    if (video?.videoWidth) {
+      const lienzo = qrCanvasRef.current ??= document.createElement('canvas')
+      lienzo.width = video.videoWidth
+      lienzo.height = video.videoHeight
+      lienzo.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0)
+      const texto = await leerQrDeFactura(lienzo)
+      if (!streamRef.current || autoCaptureCancelRef.current) return
+      if (texto) {
+        autoCaptureCancelRef.current = true // la captura de placa que esté en camino ya no cuenta
+        const foto = lienzo.toDataURL('image/jpeg', 0.9).split(',')[1]
+        stopStream()
+        await mandarFoto({ image_base64: foto, media_type: 'image/jpeg', invoice_qr: texto })
+        return
+      }
+    }
+    qrTimerRef.current = setTimeout(buscarQr, QR_POLL_MS)
   }
 
   function tickWatcher() {
@@ -322,9 +353,11 @@ export default function PlateScanner({ onResult, onClose }) {
       return false
     }
 
-    canvas.width = video.videoWidth || 1280
-    canvas.height = video.videoHeight || 720
-    canvas.getContext('2d').drawImage(video, 0, 0)
+    // La cámara va a 1920 para leer el QR; a la IA le bastan 1280 y así la foto viaja rápido con datos móviles.
+    const escala = Math.min(1, 1280 / (video.videoWidth || 1280))
+    canvas.width = Math.round((video.videoWidth || 1280) * escala)
+    canvas.height = Math.round((video.videoHeight || 720) * escala)
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height)
     // 0.92 (no 0.85): a Claude Vision le importan los pixels de los caracteres
     // de la placa. JPEG agresivo come las orillas de letras pequeñas → OCR mal.
     // ~30% más bytes, ~40% mejor hit rate empíricamente.
@@ -383,29 +416,28 @@ export default function PlateScanner({ onResult, onClose }) {
       const base64 = String(dataUrl).split(',')[1]
       const mediaType = file.type === 'image/png' ? 'image/png'
         : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
-      setStage('scanning')
-      const sizeKb = Math.round(base64.length * 3 / 4 / 1024)
-      const res = await api.post('/api/scan/plate', conFactura({
-        image_base64: base64,
-        media_type: mediaType,
-      }))
-      if (!res.ok) {
-        // Mostrar detalle tecnico para diagnosticar OCR fallido
-        const detail = `[HTTP ${res.status || 'red'}] ${res.error || 'sin detail'} `
-          + `(img ${sizeKb}KB, ${mediaType})`
-        setError(detail)
-        setStage('error')
-        return
-      }
-      // Smart scanner detectó factura
-      if (res.data.detected_type === 'invoice' && !res.data.report_id) {
-        setInvoiceData(res.data.invoice_extra || {})
-        setStage('invoice_detected')
-        return
-      }
-      onResult(res.data)
+      await mandarFoto({ image_base64: base64, media_type: mediaType })
     }
     reader.readAsDataURL(file)
+  }
+
+  async function mandarFoto(cuerpo) {
+    setStage('scanning')
+    const res = await api.post('/api/scan/plate', conFactura(cuerpo))
+    if (!res.ok) {
+      // Mostrar detalle tecnico para diagnosticar OCR fallido
+      const sizeKb = Math.round(cuerpo.image_base64.length * 3 / 4 / 1024)
+      setError(`[HTTP ${res.status || 'red'}] ${res.error || 'sin detail'} (img ${sizeKb}KB, ${cuerpo.media_type})`)
+      setStage('error')
+      return
+    }
+    // Smart scanner detectó factura
+    if (res.data.detected_type === 'invoice' && !res.data.report_id) {
+      setInvoiceData(res.data.invoice_extra || {})
+      setStage('invoice_detected')
+      return
+    }
+    onResult(res.data)
   }
 
   async function submitManual(e) {
@@ -564,6 +596,12 @@ export default function PlateScanner({ onResult, onClose }) {
                   </span>
                 </div>
               )}
+              {invoiceData?.niv && (
+                <div className="invoice-field">
+                  <span className="invoice-field-label">NIV en la factura</span>
+                  <code className="invoice-field-value">{invoiceData.niv}</code>
+                </div>
+              )}
               {invoiceData?.total && (
                 <div className="invoice-field">
                   <span className="invoice-field-label">Total</span>
@@ -576,10 +614,24 @@ export default function PlateScanner({ onResult, onClose }) {
                 ? 'En el reporte completo te decimos qué contestó el SAT: vigente, cancelada, con datos cambiados o inexistente.'
                 : 'Para preguntarle al SAT hacen falta el folio, los dos RFC y el total. Acércate al código QR: ahí vienen todos.'}
             </p>
+            {invoiceData?.leido_de === 'qr' && !invoiceData.marca && !invoiceData.niv && (
+              <p className="muted small">
+                El QR no dice de qué auto es la factura. Sube una foto de la hoja completa para comparar marca, modelo y NIV.
+              </p>
+            )}
+            <input
+              ref={archivoFacturaRef} type="file" accept="image/*" onChange={handleFileUpload}
+              aria-label="Foto de la factura completa" style={{ display: 'none' }}
+            />
             <div className="actions">
               <button onClick={() => setStage('mode')} className="primary">
                 <Camera size={18} /> Ahora escanea la placa o el NIV
               </button>
+              {invoiceData?.leido_de === 'qr' && !invoiceData.marca && !invoiceData.niv && (
+                <button onClick={() => archivoFacturaRef.current?.click()} className="secondary">
+                  <ImageIcon size={18} /> Subir la factura completa
+                </button>
+              )}
               {invoiceData?.leido_de !== 'qr' && (
                 <button onClick={() => { setInvoiceData(null); openCamera() }} className="secondary">
                   <ScanLine size={18} /> Escanear el QR de la factura

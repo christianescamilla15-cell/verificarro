@@ -36,7 +36,7 @@ from app.db.models import ReportRecord, ReportStatus
 from app.db.session import SessionDep
 from app.models.report import AnalyzeRequest, InvoiceExtra
 from app.rate_limit import limiter
-from app.services.invoice_qr import read_sat_qr
+from app.services.invoice_qr import parse_sat_qr, read_sat_qr
 from app.services.pipeline import run_preview_pipeline
 from app.services.pipeline.invoice import build_invoice_data
 from app.services.plate_ocr import scan_plate_from_image
@@ -73,6 +73,9 @@ class PlateScanRequest(BaseModel):
     manual_vin: str | None = Field(default=None, max_length=24)
     invoice_extra: InvoiceExtra | None = Field(
         default=None, description="Factura leída en un escaneo anterior; se guarda con el reporte previo",
+    )
+    invoice_qr: str | None = Field(
+        default=None, max_length=600, description="Texto del QR de la factura, si la cámara ya lo leyó en el teléfono",
     )
 
 
@@ -302,7 +305,7 @@ async def _resolve_plate_and_vin(
             "scan/plate image received: size=%dKB media_type=%s",
             img_size_kb, body.media_type,
         )
-        qr = await asyncio.to_thread(read_sat_qr, body.image_base64)
+        qr = parse_sat_qr(body.invoice_qr or "") or await asyncio.to_thread(read_sat_qr, body.image_base64)
         if qr:
             return None, None, None, None, "invoice", await _complete_invoice(body, qr)
         try:
@@ -370,6 +373,9 @@ async def _resolve_plate_and_vin(
             # caller maneje el flow especial (mostrar datos extraídos
             # y pedir escaneo de placa o VIN para complementar).
             extra = InvoiceExtra.model_validate(result.extra).model_dump(exclude_none=True)
+            if body.invoice_extra and body.invoice_extra.leido_de == "qr":
+                # Segunda foto, para saber qué auto ampara: lo del QR ya es exacto y no se toca.
+                extra |= body.invoice_extra.model_dump(exclude_none=True)
             return None, None, None, None, "invoice", extra
 
         # FALLBACK: smart_scan no extrajo placa valida (type=plate con
@@ -467,7 +473,10 @@ async def _complete_invoice(body: PlateScanRequest, qr: dict[str, Any]) -> dict[
             printed = result.extra
     except Exception as exc:  # noqa: BLE001 — ya tenemos lo que pide el SAT; la IA sólo complementa
         logger.warning("La factura se leyó sólo por su QR: %s", type(exc).__name__)
-    return InvoiceExtra.model_validate({**printed, **qr}).model_dump(exclude_none=True)
+    known: dict[str, Any] = {}
+    if body.invoice_extra and body.invoice_extra.folio_fiscal_uuid == qr["folio_fiscal_uuid"]:
+        known = body.invoice_extra.model_dump(exclude_none=True)
+    return InvoiceExtra.model_validate({**known, **printed, **qr}).model_dump(exclude_none=True)
 
 
 def _normalize(s: str) -> str:

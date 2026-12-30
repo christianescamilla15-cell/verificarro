@@ -339,6 +339,12 @@ def _invoice_block(report: Report, styles: dict) -> list:
     if inv.total_mxn:
         rows.append(["Total factura", f"${inv.total_mxn:,.2f} MXN"])
 
+    vehicle = " ".join(filter(None, (inv.marca, inv.modelo, inv.ano)))
+    if vehicle:
+        rows.append(["Auto en la factura", _safe(vehicle)])
+    if inv.niv:
+        rows.append(["NIV en la factura", _safe(inv.niv)])
+
     # SAT verify status (Fase C)
     if inv.sat_status:
         sat_text = {

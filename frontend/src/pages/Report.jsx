@@ -14,6 +14,7 @@ const RESPUESTA_SAT = {
   no_coincide: '⚠️ No coincide: el folio existe, pero con otro RFC u otro total',
   no_encontrado: '⚠️ No encontrada: el SAT no tiene ese folio',
 }
+const autoDeLaFactura = (f) => [f.marca, f.modelo, f.ano].filter(Boolean).join(' ')
 const SIN_RESPUESTA_SAT = 'Sin revisar. Consúltala tú, gratis, en verificacfdi.facturaelectronica.sat.gob.mx'
 
 /** `pago` = { externalRef, token }: con eso el servidor sabe de qué reporte armar el PDF. */
@@ -298,6 +299,8 @@ export default function ReportView({ reportData, pago }) {
             ...(r.invoice.rfc_emisor ? [['RFC de quien facturó', r.invoice.rfc_emisor]] : []),
             ...(r.invoice.rfc_receptor ? [['RFC a quien se facturó', r.invoice.rfc_receptor]] : []),
             ...(r.invoice.total_mxn ? [['Total', pesos(r.invoice.total_mxn)]] : []),
+            ...(autoDeLaFactura(r.invoice) ? [['Auto en la factura', autoDeLaFactura(r.invoice)]] : []),
+            ...(r.invoice.niv ? [['NIV en la factura', r.invoice.niv]] : []),
             ['Qué contestó el SAT', RESPUESTA_SAT[r.invoice.sat_status] || SIN_RESPUESTA_SAT],
           ]} />
           {r.invoice.notes && (
