@@ -73,7 +73,13 @@ p { line-height: var(--lh-normal); color: var(--text-primary); margin: 0 0 var(-
 
 .header-nav { display: flex; align-items: center; gap: var(--space-4); }
 .header-email { color: var(--text-secondary); font-size: var(--fs-sm); }
-.header-link { color: var(--accent-text); font-weight: var(--fw-medium); }
+.header-link { color: var(--accent-text); font-weight: var(--fw-medium); white-space: nowrap; }
+@media (max-width: 480px) {
+  .site-header { gap: var(--space-3); }
+  .header-nav { gap: var(--space-3); }
+  .header-link { font-size: var(--fs-sm); }
+  .actions > button { flex: 1 1 100%; justify-content: center; }
+}
 .link-button {
   background: none;
   border: none;

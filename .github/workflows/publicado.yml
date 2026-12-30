@@ -1,5 +1,5 @@
 # Comprueba el sitio real después de publicar: que Render ya sirva este commit, que la base y el SAT contesten y que el
-# front cargue. Sólo lee; no crea pagos.
+# front cargue. Después recorre el sitio como un comprador en su celular, hasta la pantalla de pago. No paga.
 name: publicado
 
 on:
@@ -22,3 +22,23 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: HUMO_COMMIT="${GITHUB_SHA::7}" herramientas/humo.sh https://verificarro-api.onrender.com https://verificarro.mx
+
+  recorrido:
+    name: recorrido en el sitio real
+    needs: humo
+    # Fijo por la misma razón que el E2E de ci.yml.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install playwright==1.52.0 Pillow==13.0.0 zxing-cpp==3.2.3 httpx==0.28.1 pytest==9.2.0
+      - run: python -m playwright install --with-deps chromium
+      - run: python e2e/sitio_real.py https://verificarro.mx evidencia-real
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sitio-real
+          path: evidencia-real/*.png

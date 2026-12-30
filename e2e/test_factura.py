@@ -31,11 +31,11 @@ QR = (f"https://verificacfdi.facturaelectronica.sat.gob.mx/default.aspx?id={FOLI
 CELULAR = {"viewport": {"width": 390, "height": 844}, "locale": "es-MX", "has_touch": True, "is_mobile": True}
 
 
-def _hoja(ancho: int = 1280, alto: int = 720) -> bytes:
+def _hoja(ancho: int = 1280, alto: int = 720, qr: str = QR) -> bytes:
     """Lo que ve la cámara: una hoja de muestra inclinada, con el QR en una esquina, sobre una mesa oscura."""
     hoja = Image.new("RGB", (900, 640), "white")
-    qr = Image.open(io.BytesIO(base64.b64decode(imagen_con_qr(QR, 330)))).crop((165, 330, 495, 660))
-    hoja.paste(qr, (40, 270))
+    codigo = Image.open(io.BytesIO(base64.b64decode(imagen_con_qr(qr, 330)))).crop((165, 330, 495, 660))
+    hoja.paste(codigo, (40, 270))
     lapiz = ImageDraw.Draw(hoja)
     lapiz.text((40, 40), "FACTURA DE MUESTRA - SIN VALOR FISCAL", fill="black", font_size=32)
     for n, texto in enumerate(("Automovil usado", "Marca: Honda   Modelo: Civic   2018", "NIV: 19XFC2F58JE000001")):
