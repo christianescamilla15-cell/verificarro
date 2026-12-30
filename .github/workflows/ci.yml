@@ -60,6 +60,9 @@ jobs:
       # compuerta; la compuerta es una prueba por regla (docs/reglas.md).
       - run: pytest -q --junitxml=reporte.xml --cov=app --cov-report=xml --cov-report=term
       - run: python3 ../herramientas/verificar_reportes.py pytest reporte.xml
+      # Adónde apunta cada ambiente (API, CORS, Sentry, correo); falla si un destino cruza de lado.
+      - name: configuración por ambiente
+        run: python scripts/ambientes.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -67,6 +70,59 @@ jobs:
           path: |
             backend/reporte.xml
             backend/coverage.xml
+
+  # Integración contra el motor de producción (N03). SQLite en memoria no hace cumplir VARCHAR(n), no tiene
+  # candados de fila ni crea el esquema con las migraciones: estas pruebas sí (backend/tests/pg). Base efímera
+  # con autenticación «trust»: la cadena de conexión no lleva contraseña.
+  integracion-pg:
+    name: integración contra PostgreSQL (migraciones, concurrencia, columnas)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
+        env:
+          POSTGRES_USER: verificarro
+          POSTGRES_DB: verificarro
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U verificarro" --health-interval 5s --health-timeout 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      ENV: test
+      DATABASE_URL: 'sqlite+aiosqlite:///:memory:'
+      JWT_SECRET: ci-test-secret-not-used-in-production
+      ANTHROPIC_API_KEY: dummy-test-key
+      MP_ACCESS_TOKEN: TEST-dummy-not-used
+      MP_WEBHOOK_SECRET: ''
+      CORS_ORIGINS: http://localhost:5173
+      MAGIC_LINK_BASE_URL: http://localhost:5173/auth/verify
+      SMTP_HOST: ''
+      VERIFICARRO_PG_URL: postgresql+asyncpg://verificarro@localhost:5432/verificarro
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      # `-m pg` reemplaza al `-m "not pg"` de pytest.ini. Sin VERIFICARRO_PG_URL las pruebas fallan, no se saltan.
+      - run: pytest -m pg tests/pg -q --junitxml=reporte-pg.xml
+      - run: python3 ../herramientas/verificar_reportes.py pytest reporte-pg.xml
+      - name: ninguna prueba de PostgreSQL se saltó
+        run: |
+          grep -Eq '<testsuite [^>]*skipped="0"' reporte-pg.xml || { echo "::error::hubo pruebas saltadas"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: integracion-pg
+          path: backend/reporte-pg.xml
 
   front:
     name: front (pruebas y build)
@@ -97,6 +153,45 @@ jobs:
             exit 1
           fi
 
+  # E2E por rol (N08): matriz e2e/matriz.json pantalla × función con escenarios dorados en modo LECTURA contra el
+  # stack local (base SQLite migrada y sembrada, API, `vite preview`); los servicios externos van a un doble que
+  # debe quedar sin llamadas. Evidencia por escenario (captura + resultado.json) como artefacto.
+  e2e:
+    name: E2E por rol (escenarios dorados, modo lectura)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: construir el front
+        working-directory: frontend
+        run: npm ci && npm run build
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - run: pip install -r backend/requirements.txt -r backend/requirements-dev.txt
+      - run: python -m playwright install --with-deps chromium
+      - run: pytest e2e -q --junitxml=reporte-e2e.xml
+      - run: python3 herramientas/verificar_reportes.py pytest reporte-e2e.xml
+      - name: ningún escenario se saltó
+        run: |
+          grep -Eq '<testsuite [^>]*skipped="0"' reporte-e2e.xml || { echo "::error::hubo escenarios saltados"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: e2e-evidencia
+          path: |
+            reporte-e2e.xml
+            e2e/evidencia/
+
   # La imagen de producción es la que despliega Render (runtime: docker). Sin este job el CI probaba en 3.12
   # mientras la imagen traía Python 3.10: las pruebas pasaban en verde y producción no podía ni instalar.
   imagen:
@@ -107,8 +202,9 @@ jobs:
         image: postgres:16@sha256:3950ad7c3148ca2175ef1b6c36c9efbf78957ae8fbe8b3a5d7c35af50500382f
         env:
           POSTGRES_USER: verificarro
-          POSTGRES_PASSWORD: solo-para-ci
           POSTGRES_DB: verificarro
+          # Base efímera del CI: sin contraseña, así ninguna cadena de conexión del repo lleva una.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports: ['5432:5432']
         options: >-
           --health-cmd "pg_isready -U verificarro" --health-interval 5s --health-timeout 5s --health-retries 12
@@ -124,7 +220,7 @@ jobs:
       - name: arrancar (migraciones + uvicorn) y esperar /health
         run: |
           docker run -d --name api --network host \
-            -e DATABASE_URL=postgresql://verificarro:solo-para-ci@localhost:5432/verificarro \
+            -e DATABASE_URL=postgresql://verificarro@localhost:5432/verificarro \
             verificarro-backend:ci
           for i in $(seq 1 90); do
             if curl -fsS http://localhost:3009/health | grep -q '"status":"ok"'; then

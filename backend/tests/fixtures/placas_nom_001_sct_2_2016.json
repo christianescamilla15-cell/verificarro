@@ -1,0 +1,287 @@
+{
+  "fuente": "NOM-001-SCT-2-2016, Diario Oficial de la Federación, 24 de junio de 2016 (segunda sección). Apéndice B, Tabla C «Conformación de los caracteres de identificación»; Apéndice C «Asignación de series por entidad federativa», transportes privados, automóviles. Nota del Apéndice C: no se usan las letras I, Ñ, O, Q.",
+  "series_automovil_particular": [
+    {
+      "entidad": "AGUASCALIENTES",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "AAA-001-A",
+      "serie_final": "AFZ-999-Z"
+    },
+    {
+      "entidad": "BAJA CALIFORNIA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "AGA-001-A",
+      "serie_final": "CYZ-999-Z"
+    },
+    {
+      "entidad": "BAJA CALIFORNIA SUR",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "CZA-001-A",
+      "serie_final": "DEZ-999-Z"
+    },
+    {
+      "entidad": "CAMPECHE",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "DFA-001-A",
+      "serie_final": "DKZ-999-Z"
+    },
+    {
+      "entidad": "CHIAPAS",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "DLA-001-A",
+      "serie_final": "DSZ-999-Z"
+    },
+    {
+      "entidad": "CHIHUAHUA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "DTA-001-A",
+      "serie_final": "ETZ-999-Z"
+    },
+    {
+      "entidad": "COAHUILA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "EUA-001-A",
+      "serie_final": "FPZ-999-Z"
+    },
+    {
+      "entidad": "COLIMA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "FRA-001-A",
+      "serie_final": "FWZ-999-Z"
+    },
+    {
+      "entidad": "DURANGO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "FXA-001-A",
+      "serie_final": "GFZ-999-Z"
+    },
+    {
+      "entidad": "ESTADO DE MEXICO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "LGA-001-A",
+      "serie_final": "PEZ-999-Z"
+    },
+    {
+      "entidad": "GUANAJUATO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "GGA-001-A",
+      "serie_final": "GYZ-999-Z"
+    },
+    {
+      "entidad": "GUERRERO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "GZA-001-A",
+      "serie_final": "HFZ-999-Z"
+    },
+    {
+      "entidad": "HIDALGO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "HGA-001-A",
+      "serie_final": "HRZ-999-Z"
+    },
+    {
+      "entidad": "JALISCO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "HSA-001-A",
+      "serie_final": "LFZ-999-Z"
+    },
+    {
+      "entidad": "MICHOACAN",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "PFA-001-A",
+      "serie_final": "PUZ-999-Z"
+    },
+    {
+      "entidad": "MORELOS",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "PVA-001-A",
+      "serie_final": "RDZ-999-Z"
+    },
+    {
+      "entidad": "NAYARIT",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "REA-001-A",
+      "serie_final": "RJZ-999-Z"
+    },
+    {
+      "entidad": "NUEVO LEON",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "RKA-001-A",
+      "serie_final": "TGZ-999-Z"
+    },
+    {
+      "entidad": "OAXACA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "THA-001-A",
+      "serie_final": "TMZ-999-Z"
+    },
+    {
+      "entidad": "PUEBLA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "TNA-001-A",
+      "serie_final": "UJZ-999-Z"
+    },
+    {
+      "entidad": "QUERETARO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "UKA-001-A",
+      "serie_final": "UPZ-999-Z"
+    },
+    {
+      "entidad": "QUINTANA ROO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "URA-001-A",
+      "serie_final": "UVZ-999-Z"
+    },
+    {
+      "entidad": "SAN LUIS POTOSI",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "UWA-001-A",
+      "serie_final": "VEZ-999-Z"
+    },
+    {
+      "entidad": "SINALOA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "VFA-001-A",
+      "serie_final": "VSZ-999-Z"
+    },
+    {
+      "entidad": "SONORA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "VTA-001-A",
+      "serie_final": "WKZ-999-Z"
+    },
+    {
+      "entidad": "TABASCO",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "WLA-001-A",
+      "serie_final": "WWZ-999-Z"
+    },
+    {
+      "entidad": "TAMAULIPAS",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "WXA-001-A",
+      "serie_final": "XSZ-999-Z"
+    },
+    {
+      "entidad": "TLAXCALA",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "XTA-001-A",
+      "serie_final": "XXZ-999-Z"
+    },
+    {
+      "entidad": "VERACRUZ",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "XYA-001-A",
+      "serie_final": "YVZ-999-Z"
+    },
+    {
+      "entidad": "YUCATAN",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "YWA-001-A",
+      "serie_final": "ZCZ-999-Z"
+    },
+    {
+      "entidad": "ZACATECAS",
+      "tipo": "automovil particular",
+      "configuracion": "AAA-000-A",
+      "serie_inicial": "ZDA-001-A",
+      "serie_final": "ZHZ-999-Z"
+    },
+    {
+      "entidad": "CIUDAD DE MEXICO",
+      "tipo": "automovil particular",
+      "configuracion": "A00-AAA",
+      "serie_inicial": "A01-AAA",
+      "serie_final": "Z99-ZZZ"
+    }
+  ],
+  "otras_configuraciones": [
+    {
+      "tipo": "camion particular, entidades (Jalisco)",
+      "configuracion": "AA-0000-A",
+      "ejemplo": "HU-0001-A",
+      "origen": "primera serie asignada (Apéndice C)"
+    },
+    {
+      "tipo": "camion particular, Ciudad de Mexico",
+      "configuracion": "A-000-AA",
+      "ejemplo": "A-001-AA",
+      "origen": "primera serie asignada (Apéndice C)"
+    },
+    {
+      "tipo": "motocicleta particular",
+      "configuracion": "0A0AA",
+      "ejemplo": "1A2BC",
+      "origen": "construido con la configuración de la Tabla C"
+    },
+    {
+      "tipo": "motocicleta particular",
+      "configuracion": "A0AA0",
+      "ejemplo": "A1BC2",
+      "origen": "construido con la configuración de la Tabla C"
+    },
+    {
+      "tipo": "publico local automovil, entidades",
+      "configuracion": "A-000-AAA",
+      "ejemplo": "A-001-ZLA",
+      "origen": "primera serie asignada (Apéndice C)"
+    },
+    {
+      "tipo": "publico local libre y sitio, Ciudad de Mexico",
+      "configuracion": "A-0000-A",
+      "ejemplo": "A-0001-B",
+      "origen": "construido con la configuración de la Tabla C"
+    },
+    {
+      "tipo": "fronterizo automovil (Baja California)",
+      "configuracion": "A00-AAA-0",
+      "ejemplo": "A01-NRA-1",
+      "origen": "primera serie asignada (Apéndice C)"
+    },
+    {
+      "tipo": "vehiculo ecologico",
+      "configuracion": "00A-000",
+      "ejemplo": "01A-001",
+      "origen": "construido con la configuración de la Tabla C"
+    }
+  ],
+  "fuera_de_rango_por_decision": [
+    {
+      "tipo": "auto antiguo, entidades",
+      "configuracion": "AA-0-A",
+      "ejemplo": "AB-1-C",
+      "motivo": "4 caracteres: indistinguible de una lectura parcial de la cámara"
+    }
+  ]
+}

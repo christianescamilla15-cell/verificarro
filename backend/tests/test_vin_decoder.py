@@ -4,6 +4,9 @@ VINs reales y conocidos públicamente como fixtures (manuales de servicio,
 datasets abiertos NHTSA). Documentamos la fuente al lado de cada uno.
 """
 
+import json
+from pathlib import Path
+
 import pytest
 
 from app.analyzers.vin_decoder import (
@@ -192,24 +195,16 @@ def test_lexus_jth_alias() -> None:
 # ---------------------------------------------------------------------------
 # Reglas ISO 3779 / 49 CFR 565 que faltaban (docs/reglas.md, sección VIN)
 #
-# Implementación de referencia INDEPENDIENTE del decoder para el dígito
-# verificador: si alguien cambia la tabla de transliteración o los pesos
-# del decoder, estas pruebas lo detectan.
+# El oráculo del dígito verificador son VIN PUBLICADOS con su dígito (tests/fixtures/vin_publicados.json:
+# el ejemplo resuelto de 49 CFR 565.15(c)(5) y los de la literatura). Antes aquí había una copia de la
+# tabla de transliteración y los pesos: una prueba que reimplementa la fórmula repite su mismo error.
 
-_REF_VALUES = dict(zip("ABCDEFGH", range(1, 9))) | {
-    "J": 1, "K": 2, "L": 3, "M": 4, "N": 5, "P": 7, "R": 9,
-    "S": 2, "T": 3, "U": 4, "V": 5, "W": 6, "X": 7, "Y": 8, "Z": 9,
-} | {str(d): d for d in range(10)}
-_REF_WEIGHTS = [8, 7, 6, 5, 4, 3, 2, 10, 0, 9, 8, 7, 6, 5, 4, 3, 2]
-
-
-def _ref_check_digit(vin: str) -> str:
-    resto = sum(_REF_VALUES[c] * w for c, w in zip(vin, _REF_WEIGHTS)) % 11
-    return "X" if resto == 10 else str(resto)
-
-
-def _with_check_digit(vin: str) -> str:
-    return vin[:8] + _ref_check_digit(vin) + vin[9:]
+_PUBLICADOS = {
+    c["vin"]: c["digito"]
+    for c in json.loads(
+        (Path(__file__).parent / "fixtures" / "vin_publicados.json").read_text(encoding="utf-8")
+    )["publicados"]
+}
 
 
 def test_decode_contains_letter_Q_invalid() -> None:
@@ -219,31 +214,30 @@ def test_decode_contains_letter_Q_invalid() -> None:
     assert any("Q" in e for e in result.errors)
 
 
-@pytest.mark.parametrize(
-    "vin",
-    ["1HGCM82633A004352", "3VWC57BU3KM200001", "JTHBE5C20F5000001", "5YJ3E1EA0NF000001"],
-)
+@pytest.mark.parametrize("vin", sorted(_PUBLICADOS))
 def test_exactly_one_check_digit_is_valid(vin: str) -> None:
     """La posición 9 es el dígito verificador y no pesa en su propio cálculo
-    (peso 0): de los 11 valores posibles (0-9, X) sólo uno es válido."""
+    (Tabla IV de 49 CFR 565.15): de los 11 valores posibles (0-9, X) sólo el
+    publicado es válido."""
     validos = [
         c for c in "0123456789X"
         if decode(vin[:8] + c + vin[9:]).valid_checksum
     ]
-    assert validos == [_ref_check_digit(vin)]
+    assert validos == [_PUBLICADOS[vin]]
 
 
 def test_check_digit_x_means_remainder_10() -> None:
-    """Resto 10 se escribe «X»; un «0» en su lugar es inválido."""
-    vin = "1M8GDM9AXKP042788"  # ejemplo público de ISO 3779 (resto 10)
-    assert _ref_check_digit(vin) == "X"
+    """Resto 10 se escribe «X» (Tabla V); un «0» en su lugar es inválido."""
+    vin = "1M8GDM9AXKP042788"  # ejemplo publicado con resto 10 (suma 351)
+    assert _PUBLICADOS[vin] == "X"
     assert decode(vin).valid_checksum is True
     assert decode(vin[:8] + "0" + vin[9:]).valid_checksum is False
 
 
 def test_normalized_vin_checksum_matches_reference() -> None:
-    """Minúsculas, guiones y espacios no cambian el resultado del checksum."""
-    vin = _with_check_digit("3VWC57BU0KM200001")
+    """Minúsculas, guiones y espacios no cambian el resultado del checksum
+    (VIN del ejemplo resuelto de 49 CFR 565.15(c)(5))."""
+    vin = "1G4AH59H45G118341"
     sucio = f" {vin[:3].lower()}-{vin[3:9]} {vin[9:].lower()} "
     result = decode(sucio)
     assert result.vin == vin

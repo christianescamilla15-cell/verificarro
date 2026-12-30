@@ -10,6 +10,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # rechazarlo en ENV=production.
 _JWT_SECRET_PLACEHOLDER = "dev-only-change-in-production-9f8a3b2c1d4e5f6a"
 
+# Hosts que sólo existen en desarrollo: no pueden aparecer en un destino de producción.
+_DEV_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0")
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -292,7 +295,34 @@ class Settings(BaseSettings):
                 "verificadas). Configura el secret en MP Dashboard → "
                 "Notifications → Webhooks y copialo a Render."
             )
+        self._reject_development_values()
         return self
+
+    def _reject_development_values(self) -> None:
+        """Ningún destino de desarrollo en producción (mismas fronteras que `scripts/ambientes.py`).
+
+        Un `CORS_ORIGINS` con localhost, un enlace del correo o un regreso de Mercado Pago a localhost, una base
+        SQLite o credenciales de prueba de MP arrancarían «bien» y fallarían con el primer comprador.
+        """
+        destinos = {
+            "CORS_ORIGINS": self.cors_origin_list,
+            "MAGIC_LINK_BASE_URL": [self.magic_link_base_url],
+            "MP_SUCCESS_URL": [self.mp_success_url],
+            "MP_FAILURE_URL": [self.mp_failure_url],
+            "MP_PENDING_URL": [self.mp_pending_url],
+        }
+        for clave, urls in destinos.items():
+            for url in urls:
+                if not url.startswith("https://") or any(m in url for m in _DEV_HOSTS):
+                    raise ValueError(
+                        f"{clave}={url!r} es un destino de desarrollo (localhost o sin TLS) en producción."
+                    )
+                if "*" in url:
+                    raise ValueError(f"{clave}={url!r}: comodín en producción (abriría la API a cualquier preview).")
+        if self.database_url.startswith("sqlite"):
+            raise ValueError("DATABASE_URL apunta a SQLite en producción.")
+        if self.mp_access_token.startswith("TEST-"):
+            raise ValueError("MP_ACCESS_TOKEN es una credencial de prueba de Mercado Pago en producción.")
 
 
 @lru_cache

@@ -15,7 +15,8 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, Float, ForeignKey, String
+from sqlalchemy import DateTime, Enum, Float, ForeignKey, String, update
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, TimestampMixin
@@ -70,6 +71,28 @@ def can_transition(
     """
     table = SUBSCRIPTION_TRANSITIONS if subscription else PAYMENT_TRANSITIONS
     return new in table[current]
+
+
+async def transition_if_unchanged(
+    session: AsyncSession,
+    payment: "Payment",
+    new: PaymentStatus,
+    **values: object,
+) -> bool:
+    """Aplica `payment.status → new` sólo si en la base sigue en el estado que se leyó (compare-and-set).
+
+    Devuelve True si ESTA llamada hizo la transición. Mercado Pago manda varias notificaciones del mismo pago
+    casi juntas; con una asignación simple del ORM, dos entregas que leyeron `pending` a la vez escribían las
+    dos `paid` y las dos encolaban el pipeline (doble costo de IA y, sin preview, dos reportes del mismo pago).
+    En PostgreSQL (READ COMMITTED) el UPDATE de la segunda espera a la primera y, al reevaluar su WHERE,
+    ya no encuentra la fila en `pending`: afecta 0 filas.
+    """
+    result = await session.execute(
+        update(Payment)
+        .where(Payment.id == payment.id, Payment.status == payment.status)
+        .values(status=new, **values)
+    )
+    return result.rowcount == 1
 
 
 class Payment(Base, TimestampMixin):

@@ -63,12 +63,12 @@ _PATTERNS: tuple[_Pattern, ...] = (
     # --- Urgencia ---
     _Pattern(
         "urgency", "medium",
-        re.compile(r"\b(urge\s+vender|urge\s+venderlo|urge\s+venta)\b"),
+        re.compile(r"\b(ur[gj]e\s+vender|ur[gj]e\s+venderlo|ur[gj]e\s+venta)\b"),
         "vendedor expresa urgencia",
     ),
     _Pattern(
         "urgency", "low",
-        re.compile(r"\b(urge|urgente|hoy\s+mismo|cuanto\s+antes)\b"),
+        re.compile(r"\b(ur[gj]e|ur[gj]ente|hoy\s+mismo|cuanto\s+antes)\b"),
         "lenguaje de urgencia",
     ),
     _Pattern(
@@ -84,7 +84,7 @@ _PATTERNS: tuple[_Pattern, ...] = (
     # --- Vendedor en el extranjero ---
     _Pattern(
         "seller_abroad", "high",
-        re.compile(r"\b(estoy\s+en\s+(?:el\s+)?extranjero|vivo\s+en\s+(?:usa|estados\s+unidos|canada|espana|espana))\b"),
+        re.compile(r"\b(estoy\s+en\s+(?:el\s+)?e[xs]tran[jg]ero|[vb]ivo\s+en\s+(?:usa|estados\s+unidos|canada|espana))\b"),
         "vendedor declara residir en el extranjero",
     ),
     _Pattern(
@@ -94,13 +94,13 @@ _PATTERNS: tuple[_Pattern, ...] = (
     ),
     _Pattern(
         "seller_abroad", "high",
-        re.compile(r"\b(envio|enviare|mandare)\s+(?:el\s+)?(?:auto|carro|vehiculo)\s+(?:desde|por)\b"),
+        re.compile(r"\b(envio|enviare|mando|mandare)\s+(?:el\s+)?(?:auto|carro|coche|vehiculo)\s+(?:desde|por)\b"),
         "ofrece envío desde otra ubicación",
     ),
     # --- Pago por adelantado ---
     _Pattern(
         "advance_payment_request", "high",
-        re.compile(r"\b(deposito|anticipo|enganche)\s+(?:de\s+\$?\s*\d|por\s+adelantado|para\s+apartar)\b"),
+        re.compile(r"\b(deposito|anticipo|enganche)\s+(?:de\s+\$?\s*\d[\d.,]*|por\s+adelantado|para\s+apartar)\b"),
         "pide depósito o anticipo",
     ),
     _Pattern(
@@ -112,7 +112,7 @@ _PATTERNS: tuple[_Pattern, ...] = (
         "advance_payment_request", "high",
         re.compile(
             r"\bcuando\s+(?:me\s+|tu\s+|usted\s+)?"
-            r"(?:deposites|deposite|transfieras|transfiera|pagues|pague|hagas\s+el\s+pago)\b"
+            r"(?:deposites|deposite|depositas|deposita|transfieras|transfiera|pagues|pague|hagas\s+el\s+pago)\b"
         ),
         "envío condicionado al pago previo",
     ),
@@ -123,13 +123,13 @@ _PATTERNS: tuple[_Pattern, ...] = (
     ),
     _Pattern(
         "advance_payment_request", "medium",
-        re.compile(r"\b(western\s+union|paypal\s+amigos|moneygram|bitcoin|cripto)\b"),
+        re.compile(r"\b(western?\s+union|paypal\s+amigos|moneygram|bitcoin|cripto)\b"),
         "método de pago de alto riesgo",
     ),
     # --- No permite inspección ---
     _Pattern(
         "no_inspection_allowed", "high",
-        re.compile(r"\b(no\s+(?:se\s+)?(?:permite|permitido|aceptan)\s+(?:revisi(?:o|ó)n|verificaci(?:o|ó)n|mecanico|inspecci(?:o|ó)n))\b"),
+        re.compile(r"\b(no\s+(?:se\s+)?(?:permite|permiten|permitido|a[cs]eptan)\s+(?:revi[scz]ion(?:es)?|verificacion(?:es)?|mecanico|inspeccion(?:es)?))\b"),
         "no permite revisión mecánica",
     ),
     _Pattern(

@@ -18,9 +18,11 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, EmailStr
 from sqlalchemy import case, desc, func, select, update
+from sqlalchemy.exc import IntegrityError
 
 from app.config import get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, User
+from app.models.report import RiskLevel
 from app.db.session import SessionDep
 from app.rate_limit import limiter
 from app.services.auth import (
@@ -148,10 +150,8 @@ async def request_link(
     result = await session.execute(select(User).where(User.email == email))
     user = result.scalar_one_or_none()
     if user is None:
-        user = User(email=email)
-        session.add(user)
-        await session.flush()
-    elif user.magic_link_expires_at is not None:
+        user = await _create_user_or_get_concurrent(session, email)
+    if user.magic_link_expires_at is not None:
         # H-4: cooldown — si el magic-link previo es muy reciente,
         # devuelve la misma response sin re-enviar email (el link viejo
         # sigue funcionando durante su TTL).
@@ -193,6 +193,24 @@ async def request_link(
             "minutos. Si no llega, revisa spam."
         )
     )
+
+
+async def _create_user_or_get_concurrent(session, email: str) -> User:
+    """Crea el usuario; si otra petición lo creó en el mismo instante, devuelve ése.
+
+    Doble toque en «Enviarme el enlace» con el servidor despertando (Render tarda 30-60 s): las dos peticiones
+    ven que el correo no existe y lo insertan. El INSERT va en un SAVEPOINT para que la violación de
+    `users.email` (único) no tumbe la transacción: se relee la fila ganadora y la petición sigue (cae en el
+    enfriamiento de reenvío y no manda un segundo correo).
+    """
+    try:
+        async with session.begin_nested():
+            user = User(email=email)
+            session.add(user)
+        return user
+    except IntegrityError:
+        result = await session.execute(select(User).where(User.email == email))
+        return result.scalar_one()
 
 
 @router.post("/auth/verify", response_model=VerifyResponse)
@@ -322,9 +340,9 @@ class DashboardSummary(BaseModel):
     total_reports: int
     reports_this_month: int
     avg_score: float | None
-    high_risk_count: int
-    medium_risk_count: int
-    low_risk_count: int
+    high_risk_count: int  # reportes en rojo (RiskLevel.RED)
+    medium_risk_count: int  # en amarillo
+    low_risk_count: int  # en verde
     spent_mxn: float
 
 
@@ -337,7 +355,7 @@ class DashboardReport(BaseModel):
     plate: str | None
     vin: str | None
     score: int
-    risk_level: str
+    risk_level: str  # green | yellow | red (RiskLevel, como el resto de la API)
     status: str  # "preview" | "unlocked"
     source_url: str | None
 
@@ -373,13 +391,16 @@ async def me_dashboard(
     # case((cond, 1), else_=0) genera CASE WHEN ... THEN 1 ELSE 0, que
     # SQLite y Postgres entienden igual. Evita el cast booleano→int que
     # diverge entre dialectos.
+    #
+    # Se cuenta con los valores que guarda el pipeline (RiskLevel: green / yellow / red). Antes se contaba
+    # "high"/"medium"/"low", que nada escribe: «Reportes en rojo» marcaba 0 siempre en producción.
     agg_q = await session.execute(
         select(
             func.count(ReportRecord.id),
             func.avg(ReportRecord.score),
-            func.sum(case((ReportRecord.risk_level == "high", 1), else_=0)),
-            func.sum(case((ReportRecord.risk_level == "medium", 1), else_=0)),
-            func.sum(case((ReportRecord.risk_level == "low", 1), else_=0)),
+            func.sum(case((ReportRecord.risk_level == RiskLevel.RED.value, 1), else_=0)),
+            func.sum(case((ReportRecord.risk_level == RiskLevel.YELLOW.value, 1), else_=0)),
+            func.sum(case((ReportRecord.risk_level == RiskLevel.GREEN.value, 1), else_=0)),
         ).where(ReportRecord.user_id == user.id)
     )
     total, avg_score, high_n, mid_n, low_n = agg_q.one()

@@ -96,7 +96,7 @@ export default function Dashboard() {
           value={summary.avg_score == null ? '—' : Math.round(summary.avg_score)}
         />
         <StatCard
-          icon={<ShieldAlert size={20} className="risk-high" />}
+          icon={<ShieldAlert size={20} className="risk-red" />}
           label="Reportes en rojo"
           value={summary.high_risk_count}
           tone="danger"
@@ -213,9 +213,9 @@ function ReportRow({ report }) {
         </div>
         <div className={`report-row-score ${riskClass}`}>
           {report.score}
-          {report.risk_level === 'low' && <CheckCircle2 size={16} />}
-          {report.risk_level === 'medium' && <AlertTriangle size={16} />}
-          {report.risk_level === 'high' && <ShieldAlert size={16} />}
+          {report.risk_level === 'green' && <CheckCircle2 size={16} aria-label="riesgo bajo" />}
+          {report.risk_level === 'yellow' && <AlertTriangle size={16} aria-label="riesgo medio" />}
+          {report.risk_level === 'red' && <ShieldAlert size={16} aria-label="riesgo alto" />}
         </div>
       </Link>
     </li>

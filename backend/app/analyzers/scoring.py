@@ -101,28 +101,37 @@ def populate(report: Report) -> Report:
 # ---------------------------------------------------------------------------
 # Penalty calculator
 
+# Señales del puntaje, en el orden en que se evalúan (y en que aparecen las razones del resumen).
+SIGNALS: tuple[str, ...] = ("repuve", "precio", "fotos", "descripcion", "vendedor", "vin")
+
+
+def score_breakdown(report: Report) -> dict[str, int]:
+    """Castigo que aporta cada señal (ya con su tope). `score = max(0, 100 - suma)`.
+
+    Es la misma cuenta que usa `compute_score`: permite comparar el puntaje señal por señal contra un
+    oráculo (tests/golden/score_golden.json) y no sólo el total.
+    """
+    return _compute_breakdown(report, [])
+
+
+def _compute_breakdown(report: Report, reasons: list[str]) -> dict[str, int]:
+    return {
+        "repuve": _repuve_penalty(report.repuve, reasons),
+        "precio": _price_penalty(report.price, reasons),
+        "fotos": _findings_penalty(report.photo_findings, label="fotos", reasons=reasons),
+        "descripcion": _findings_penalty(
+            report.description_findings, label="descripción", reasons=reasons
+        ),
+        "vendedor": _seller_penalty(report.seller_findings, reasons),
+        "vin": _vin_penalty(report.vin_check, reasons),
+    }
+
 
 def _compute_penalty(report: Report) -> tuple[int, list[str]]:
     """Devuelve (penalty_total, lista de razones legibles para el summary)."""
-    total = 0
     reasons: list[str] = []
-
-    total += _repuve_penalty(report.repuve, reasons)
-    total += _price_penalty(report.price, reasons)
-    total += _findings_penalty(
-        report.photo_findings,
-        label="fotos",
-        reasons=reasons,
-    )
-    total += _findings_penalty(
-        report.description_findings,
-        label="descripción",
-        reasons=reasons,
-    )
-    total += _seller_penalty(report.seller_findings, reasons)
-    total += _vin_penalty(report.vin_check, reasons)
-
-    return total, reasons
+    breakdown = _compute_breakdown(report, reasons)
+    return sum(breakdown.values()), reasons
 
 
 def _vin_penalty(vin_check, reasons: list[str]) -> int:

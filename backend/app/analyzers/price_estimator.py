@@ -47,9 +47,11 @@ def estimate(
         return PriceEstimate(comparables_count=0, sources=sources or [])
 
     filtered = _apply_ladder(listing, pool)
-    if len(filtered) < _MIN_COMPARABLES:
-        # Si después del último escalón seguimos pobres, usamos lo que haya.
-        filtered = filtered or pool
+    if not filtered:
+        # Ningún comparable dentro de ±5 años (y del kilometraje tolerado): no hay precio justo. Antes se
+        # caía a TODO el inventario —autos de otra década— y un 2008 salía «-70 % sospechosamente barato».
+        return PriceEstimate(comparables_count=0, sources=sources or [])
+    # Con menos de 5 tras el último escalón se usan los que haya (todos dentro de las tolerancias).
 
     prices = sorted(c.price_mxn for c in filtered)
     fair = median(prices)

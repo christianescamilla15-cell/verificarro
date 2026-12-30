@@ -49,6 +49,8 @@ from typing import Literal, Protocol
 import httpx
 from bs4 import BeautifulSoup
 
+from app.scrapers.money import mxn_amount
+
 logger = logging.getLogger(__name__)
 
 # Identificador del marketplace en findings
@@ -384,19 +386,9 @@ async def find_cross_listings(
 # Helpers
 
 
-_PRICE_RE = re.compile(r"\$?\s*([\d,]+)(?:\.\d+)?")
-
-
 def _parse_price(text: str) -> float | None:
-    if not text:
-        return None
-    m = _PRICE_RE.search(text.replace(".", ","))
-    if not m:
-        return None
-    try:
-        return float(m.group(1).replace(",", ""))
-    except ValueError:
-        return None
+    """Precio en pesos de la tarjeta, o None (sin monto o en dólares). Ver `app/scrapers/money.py`."""
+    return mxn_amount(text)
 
 
 def _slugify(s: str) -> str:
