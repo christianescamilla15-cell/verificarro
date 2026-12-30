@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.services.payment_sync import map_mp_status as _map_mp_status
+from app.config import get_settings
 from app.db.base import Base
 from app.db.models import Payment, PaymentStatus
 from app.db.session import get_async_session
@@ -102,6 +103,37 @@ def test_checkout_creates_payment_pending_and_calls_mp(client) -> None:
     # El title pasado a MP incluye el hint
     call_kwargs = mock_create.call_args.kwargs
     assert "Honda Civic 2018" in call_kwargs["title"]
+
+
+@pytest.mark.parametrize(("origen", "regresa_a"), [
+    ("https://verificarro.mx", "https://verificarro.mx"),
+    ("https://www.verificarro.mx", "https://www.verificarro.mx"),
+    ("https://sitio-ajeno.example", "https://verificarro.vercel.app"),
+    (None, "https://verificarro.vercel.app"),
+])
+def test_mercado_pago_regresa_al_dominio_donde_se_compro(client, monkeypatch, origen, regresa_a) -> None:
+    """La llave del pago vive en el navegador por dominio: regresar a otro deja al comprador sin ver su reporte."""
+    ajustes = get_settings()
+    monkeypatch.setattr(ajustes, "mp_access_token", "TEST-x")
+    monkeypatch.setattr(ajustes, "cors_origins", "https://verificarro.mx,https://www.verificarro.mx")
+    for pagina in ("success", "failure", "pending"):
+        monkeypatch.setattr(ajustes, f"mp_{pagina}_url", f"https://verificarro.vercel.app/checkout/{pagina}")
+    enviado = {}
+
+    class _Sdk:
+        def preference(self):
+            return self
+
+        def create(self, cuerpo):
+            enviado.update(cuerpo)
+            return {"status": 201, "response": {"id": "p1", "init_point": "https://mp/p1"}}
+
+    with patch("app.services.mercadopago._get_sdk", return_value=_Sdk()):
+        res = client.post(
+            "/api/payments/checkout", json={"tier": "basic"}, headers={"Origin": origen} if origen else {},
+        )
+    assert res.status_code == 200
+    assert enviado["back_urls"] == {p: f"{regresa_a}/checkout/{p}" for p in ("success", "failure", "pending")}
 
 
 def test_checkout_premium_tier_charges_99(client) -> None:

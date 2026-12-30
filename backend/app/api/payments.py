@@ -238,6 +238,7 @@ async def checkout(
                 "tier": req.tier,
                 "visitante": req.visitante,
             },
+            return_origin=_origen_del_comprador(request, settings),
         )
     except RuntimeError as exc:
         # No commit: la sesión se rollbackea al levantar HTTPException.
@@ -633,6 +634,12 @@ def make_polling_token(payment_id: str, external_reference: str) -> str:
         msg,
         hashlib.sha256,
     ).hexdigest()[:32]
+
+
+def _origen_del_comprador(request: Request, settings: Settings) -> str | None:
+    """Dominio desde el que se está comprando, sólo si es uno de los nuestros (los mismos que admite el CORS)."""
+    origen = request.headers.get("origin", "").rstrip("/")
+    return origen if origen in settings.cors_origin_list and origen != "*" else None
 
 
 def _amount_for_tier(tier: str, settings) -> float:
