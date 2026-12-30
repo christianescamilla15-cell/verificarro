@@ -29,9 +29,9 @@ def _payload(**extras) -> dict:
     return base
 
 
-def test_repuve_manual_override_clean() -> None:
+def test_repuve_manual_override_clean(clave_operador) -> None:
     """Cuando el usuario pega un REPUVE limpio, el report lo refleja."""
-    client = TestClient(app)
+    client = TestClient(app, headers=clave_operador)
     res = client.post(
         "/api/analyze",
         json=_payload(
@@ -47,9 +47,9 @@ def test_repuve_manual_override_clean() -> None:
     assert body["repuve"]["raw_status"] == "manual"
 
 
-def test_repuve_manual_override_stolen() -> None:
+def test_repuve_manual_override_stolen(clave_operador) -> None:
     """Override con vehículo robado se propaga sin tocar el portal."""
-    client = TestClient(app)
+    client = TestClient(app, headers=clave_operador)
     res = client.post(
         "/api/analyze",
         json=_payload(
@@ -63,9 +63,9 @@ def test_repuve_manual_override_stolen() -> None:
     assert body["repuve"]["is_stolen"] is True
 
 
-def test_repuve_no_plate_no_vin_no_query() -> None:
+def test_repuve_no_plate_no_vin_no_query(clave_operador) -> None:
     """Sin placa ni NIV ni override, REPUVE no se consulta."""
-    client = TestClient(app)
+    client = TestClient(app, headers=clave_operador)
     res = client.post("/api/analyze", json=_payload())
     assert res.status_code == 200
     body = res.json()

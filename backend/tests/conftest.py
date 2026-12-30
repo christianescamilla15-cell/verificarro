@@ -60,3 +60,15 @@ def enable_rate_limit():
     finally:
         limiter.enabled = False
         limiter.reset()
+
+
+CLAVE_OPERADOR = "clave-de-operador-solo-para-pruebas"
+
+
+@pytest.fixture
+def clave_operador(monkeypatch) -> dict[str, str]:
+    """Abre `POST /api/analyze` como en soporte: pone la clave en la configuración y devuelve el encabezado."""
+    from app.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "operator_key", CLAVE_OPERADOR)
+    return {"X-Operator-Key": CLAVE_OPERADOR}
