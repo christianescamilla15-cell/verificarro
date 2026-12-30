@@ -6,6 +6,7 @@ import {
 import { api } from '../lib/api.js'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 import { analyzeFrame, extractLuma } from '../lib/frameAnalyzer.js'
+import { registrar } from '../lib/seguimiento.js'
 import Spinner from './Spinner.jsx'
 
 /**
@@ -94,6 +95,7 @@ export default function PlateScanner({ onResult, onClose }) {
   }
 
   useEffect(() => {
+    registrar('inicio')
     return () => {
       autoCaptureCancelRef.current = true
       stopStream()

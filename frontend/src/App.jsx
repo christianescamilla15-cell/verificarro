@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import Header from './components/Header.jsx'
 import Spinner from './components/Spinner.jsx'
 import WhatsAppButton from './components/WhatsAppButton.jsx'
 import { warmupBackend } from './lib/api.js'
+import { registrar } from './lib/seguimiento.js'
 
 // MOD-021: code splitting por route. Cada page se carga on-demand,
 // reduciendo el bundle inicial. La landing (`/`) sigue siendo eager
@@ -43,6 +44,11 @@ export default function App() {
   useEffect(() => {
     warmupBackend()
   }, [])
+
+  const { pathname } = useLocation()
+  useEffect(() => {
+    registrar('visita')
+  }, [pathname])
 
   return (
     <div className="app">

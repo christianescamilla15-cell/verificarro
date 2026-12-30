@@ -11,6 +11,8 @@ import KVTable from '../components/KVTable.jsx'
 import Spinner from '../components/Spinner.jsx'
 import RepuveScreenshotUploader from '../components/RepuveScreenshotUploader.jsx'
 import LiveAudioCaptcha from '../components/LiveAudioCaptcha.jsx'
+import Retro from '../components/Retro.jsx'
+import { registrar } from '../lib/seguimiento.js'
 
 /**
  * Muestra el preview gratis del reporte: score visible + REPUVE básico
@@ -38,6 +40,12 @@ export default function PreviewReport() {
       navigate('/', { replace: true })
     }
   }, [data, reportId, navigate])
+
+  const hayDatos = Boolean(data)
+  useEffect(() => {
+    if (hayDatos) registrar('resultado', { nivel: data.risk_level, repuve: Boolean(data.repuve?.queried) })
+    // Una vez por reporte: que después llegue el dato de REPUVE no es otro resultado.
+  }, [hayDatos, reportId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!data) {
     return (
@@ -379,6 +387,8 @@ export default function PreviewReport() {
           </li>
         </ul>
       </section>
+
+      <Retro />
 
       {paywallOpen && (
         <PaywallModal

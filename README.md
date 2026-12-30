@@ -81,7 +81,7 @@ docker compose up -d
 ## Pruebas
 
 ```bash
-# Backend: 907 pruebas + 2 en vivo (omitidas salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1), ~30 s, sin red
+# Backend: 944 pruebas + 2 en vivo (omitidas salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1), ~30 s, sin red
 cd backend && python -m pytest -q --cov=app
 
 # Integración contra PostgreSQL real: migraciones, concurrencia, longitudes (ver backend/tests/pg/conftest.py)
@@ -93,7 +93,7 @@ pytest e2e -q
 # Adónde apunta cada ambiente (falla si un destino de desarrollo llega a producción o al revés)
 cd backend && python scripts/ambientes.py
 
-# Frontend: vitest (46 pruebas) + build
+# Frontend: vitest (72 pruebas) + build
 cd frontend && npm run test:run && npm run build
 ```
 

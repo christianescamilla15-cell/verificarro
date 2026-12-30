@@ -23,7 +23,7 @@ BACKEND = RAIZ / "backend"
 sys.path.insert(0, str(BACKEND))
 
 from app.analyzers import scoring  # noqa: E402
-from app.api.payments import _make_polling_token  # noqa: E402
+from app.api.payments import make_polling_token  # noqa: E402
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus, User  # noqa: E402
 from app.db.session import get_session_factory  # noqa: E402
 from app.models.report import (  # noqa: E402
@@ -115,8 +115,8 @@ async def sembrar() -> dict:
                 "lotero": create_session_token(lotero.id),
             },
             "sondeo": {
-                "e2e-pagado": _make_polling_token(pagado.id, "e2e-pagado"),
-                "e2e-pendiente": _make_polling_token(pendiente.id, "e2e-pendiente"),
+                "e2e-pagado": make_polling_token(pagado.id, "e2e-pagado"),
+                "e2e-pendiente": make_polling_token(pendiente.id, "e2e-pendiente"),
             },
         }
 

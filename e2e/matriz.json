@@ -15,10 +15,10 @@
       "oraculo": "precio del plan básico (regla P3): 49"
     },
     {
-      "id": "E02", "rol": "anonimo", "pantalla": "Precios", "funcion": "precio de los cuatro planes",
+      "id": "E02", "rol": "anonimo", "pantalla": "Precios", "funcion": "precio de los dos planes",
       "ruta": "/precios",
-      "esperado": {"precios": ["$49", "$99", "$199", "$1,499"]},
-      "oraculo": "regla P3: básico 49, premium 99, búsqueda 199, dealer 1499 (Settings y render.yaml)"
+      "esperado": {"precios": ["$49", "$99"], "ausentes": ["$199", "$1,499"]},
+      "oraculo": "regla P3: básico 49, premium 99 (Settings y render.yaml); planes mensuales fuera de venta"
     },
     {
       "id": "E03", "rol": "anonimo", "pantalla": "Tablero", "funcion": "protegido sin sesión",
@@ -90,8 +90,8 @@
     {
       "id": "E14", "rol": "anonimo", "pantalla": "Términos", "funcion": "tarifas publicadas",
       "ruta": "/terminos",
-      "esperado": {"titulo": "Términos y Condiciones", "textos": ["$1,499 MXN/mes"]},
-      "oraculo": "regla P3: dealer 1499 al mes"
+      "esperado": {"titulo": "Términos y Condiciones", "textos": ["$49 MXN por reporte", "$99 MXN por reporte"], "ausentes": ["$1,499"]},
+      "oraculo": "regla P3: pago único por reporte; planes mensuales fuera de venta"
     }
   ]
 }

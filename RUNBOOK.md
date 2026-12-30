@@ -50,7 +50,9 @@ El ensayo de la reversa (fecha y evidencia) queda pendiente: requiere acceso a l
 | Síntoma | Causa probable | Qué hacer |
 |---|---|---|
 | El contenedor no arranca: `ValueError: JWT_SECRET ...`, `FERNET_KEY no está set` o `MP_WEBHOOK_SECRET` | Falta un secreto de producción (regla P9 de `docs/reglas.md`) | Cargar la variable en Render; el servicio reinicia solo |
-| Pago aprobado en MP pero el reporte no llega | Render Starter dormido cuando llegó el webhook, o reinicio a mitad del pipeline | MP reintenta el webhook; al arrancar, `recover_orphan_paid_payments` re-encola los pagos de los últimos 30 min. Mantener `/health` vigilado (UptimeRobot) |
+| Pago aprobado en MP pero el reporte no llega | Render dormido, reinicio a mitad del pipeline, o MP no contestó la consulta | Se arregla solo en ≤ 10 min: el webhook contesta 503 para que MP reintente, la conciliación busca en MP los pagos sin acreditar (5 min a 7 días) y las entregas a medias de los últimos 30 min se reintentan. Más viejos: consulta de abajo |
+| Log `Conciliación: se rescató el pago` | El aviso de MP no llegó y la conciliación lo encontró | Nada que hacer; si se repite, revisar la URL y la clave del webhook en el panel de MP |
+| Vercel detiene el build: `Agrega ... a connect-src` | `VITE_MAQUINA_URL` no está permitida en la CSP | Agregar ese origen a `connect-src` en `frontend/vercel.json` |
 | Log `transición inválida paid → pending` | Webhook atrasado de otro intento del mismo checkout (p. ej. ficha OXXO) | Esperado: se ignora con 200. No tocar el pago |
 | Log `rechazado por amount mismatch` | El monto reportado por MP no es el cobrado (posible fraude) | No acreditar a mano; revisar el pago en el panel de MP |
 | `401 Webhook signature inválida` en todos los webhooks | `MP_WEBHOOK_SECRET` distinto al del panel de MP | Copiar de nuevo la clave secreta del webhook a Render |
@@ -61,3 +63,20 @@ El ensayo de la reversa (fecha y evidencia) queda pendiente: requiere acceso a l
 
 Observabilidad: logs en vivo en Render; errores en Sentry si `SENTRY_DSN` está definido; Vercel Analytics y
 Speed Insights en el front; `/health` vigilado por UptimeRobot.
+
+## Pagos cobrados sin reporte
+
+Entre el 24-nov-2026 (subida a FastAPI 0.162) y la versión que trae `backend/tests/test_entrega_tras_pago.py`, el
+webhook acreditaba el pago pero la entrega no se generaba, salvo que el servidor reiniciara en los 30 minutos
+siguientes. Esos pagos NO se rescatan solos: su análisis ya no sería del mismo momento. Para encontrarlos (Render →
+base de datos → Shell):
+
+```sql
+SELECT p.id, p.paid_at, p.amount_mxn, p.tier, p.mp_payment_id
+FROM payments p
+LEFT JOIN reports r ON r.payment_id = p.id AND r.status = 'UNLOCKED'
+WHERE p.status = 'PAID' AND p.tier IN ('basic', 'premium') AND r.id IS NULL
+ORDER BY p.paid_at;
+```
+
+A cada comprador: devolverle el dinero en Mercado Pago o entregarle el reporte (Términos, sección 5).

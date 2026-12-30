@@ -94,6 +94,10 @@ al código y nunca copia su fórmula; las cifras de control están en la secció
 | E7 | Pagos acreditados sin reporte tras un reinicio se re-encolan (ventana de 30 min, sin suscripciones) | `backend/tests/test_orphan_recovery.py::test_recover_finds_orphan_paid_payment_without_report`, `backend/tests/test_orphan_recovery.py::test_recover_skips_payment_outside_window`, `backend/tests/test_orphan_recovery.py::test_recover_skips_subscription_tiers`, `backend/tests/test_invariantes_entre_corridas.py::test_tras_un_reinicio_se_reencola_el_pago_cuyo_preview_no_se_desbloqueo`, `backend/tests/test_invariantes_entre_corridas.py::test_tras_un_reinicio_no_se_reencola_el_pago_ya_desbloqueado`, `backend/tests/pg/test_consultas_pg.py::test_recuperacion_tras_reinicio_con_timestamptz_y_not_in` |
 | E8 | Reporte en caché 24 h por anuncio; vencido se recalcula | `backend/tests/test_report_generator.py::test_cache_hit_for_repeated_listing`, `backend/tests/test_report_generator.py::test_cache_expired_re_runs_pipeline`, `backend/tests/test_invariantes_entre_corridas.py::test_la_cache_no_reusa_un_reporte_de_otras_reglas`, `backend/tests/test_invariantes_entre_corridas.py::test_la_cache_reusa_el_reporte_de_las_mismas_reglas` |
 | E9 | El reporte completo del flujo sin preview nace `unlocked` y el sondeo del comprador lo entrega | `backend/tests/test_invariantes_entre_corridas.py::test_el_reporte_sin_preview_nace_desbloqueado_y_el_sondeo_lo_entrega`, `backend/tests/pg/test_concurrencia_pg.py::test_dos_generaciones_del_mismo_pago_dejan_un_solo_reporte` |
+| E10 | El pago se guarda antes de encolar su entrega: el webhook deja el reporte generado, sin simular la tarea | `backend/tests/test_entrega_tras_pago.py::test_el_webhook_entrega_el_reporte_sin_simular_la_tarea` |
+| E11 | Si no se puede consultar a MP, el webhook (pago y suscripción) contesta 503 para que MP reintente; nunca 200 | `backend/tests/test_conciliacion.py::test_si_no_se_pudo_consultar_a_mp_el_aviso_pide_reintento` |
+| E12 | Conciliación al arrancar, cada 10 min y con el comprador esperando (freno de 20 s): pagos sin acreditar de 5 min a 7 días, con la misma máquina de estados y la misma verificación de monto que el webhook | `backend/tests/test_conciliacion.py::test_rescata_un_pago_acreditado_que_nunca_tuvo_aviso`, `backend/tests/test_conciliacion.py::test_con_preview_ligado_desbloquea_ese_reporte`, `backend/tests/test_conciliacion.py::test_solo_consulta_los_de_5_minutos_a_7_dias_sin_acreditar`, `backend/tests/test_conciliacion.py::test_misma_verificacion_de_monto_que_el_aviso`, `backend/tests/test_conciliacion.py::test_ignora_pagos_de_otra_referencia`, `backend/tests/test_conciliacion.py::test_si_mp_falla_en_uno_sigue_con_los_demas`, `backend/tests/test_conciliacion.py::test_entre_varios_intentos_manda_el_acreditado`, `backend/tests/test_conciliacion.py::test_consultar_un_pago_pendiente_pregunta_a_mp_con_freno_de_20_s`, `backend/tests/test_conciliacion.py::test_una_vuelta_que_truena_no_apaga_la_conciliacion` |
+| E13 | Webhook, conciliación y recuperación a la vez entregan una sola vez | `backend/tests/test_conciliacion.py::test_aviso_y_conciliacion_a_la_vez_entregan_una`, `backend/tests/test_conciliacion.py::test_la_recuperacion_no_reencola_una_entrega_que_sigue_corriendo`, `backend/tests/pg/test_concurrencia_pg.py::test_el_aviso_y_la_conciliacion_a_la_vez_entregan_una_sola_vez` |
 
 ## 7. Pagos, acceso y datos personales
 
@@ -110,6 +114,10 @@ al código y nunca copia su fórmula; las cifras de control están en la secció
 | P9 | Producción no arranca con JWT_SECRET de ejemplo/corto ni sin FERNET_KEY o MP_WEBHOOK_SECRET | `backend/tests/test_config_produccion.py::test_production_rejects_missing_or_placeholder_secrets`, `backend/tests/test_config_produccion.py::test_non_production_does_not_require_secrets`, `backend/tests/test_config_produccion.py::test_production_rejects_development_destinations` |
 | P10 | Correo del comprador ≤ 254 caracteres (RFC 5321): uno más largo es 422, no un 500 de PostgreSQL; el más largo válido cabe cifrado | `backend/tests/pg/test_consultas_pg.py::test_correo_del_comprador_demasiado_largo_se_rechaza_con_422_y_no_con_500`, `backend/tests/pg/test_consultas_pg.py::test_el_correo_valido_mas_largo_cabe_cifrado_en_su_columna` |
 | P11 | Tablero: «Reportes en rojo/amarillo/verde» cuenta los niveles que escribe el pipeline (green/yellow/red) | `backend/tests/test_dashboard.py::test_dashboard_aggregates_mixed_risk_reports`, `backend/tests/pg/test_consultas_pg.py::test_tablero_cuenta_por_nivel_de_riesgo_con_los_valores_del_pipeline` |
+| P12 | El análisis completo no se entrega sin pago: `POST /api/analyze` responde 404 salvo con `OPERATOR_KEY` (vacía = cerrada) | `backend/tests/test_analyze_stub.py::test_analyze_no_existe_sin_clave_configurada`, `backend/tests/test_analyze_stub.py::test_analyze_rechaza_una_clave_equivocada`, `backend/tests/test_analyze_stub.py::test_analyze_no_se_anuncia_en_el_esquema_publico` |
+| P13 | El PDF sale del reporte pagado guardado en la base, con el token de ESE pago; no se puede fabricar uno con JSON propio | `backend/tests/test_pdf_de_reporte_pagado.py::test_pdf_del_reporte_pagado`, `backend/tests/test_pdf_de_reporte_pagado.py::test_no_se_puede_fabricar_un_reporte_con_json_propio`, `backend/tests/test_pdf_de_reporte_pagado.py::test_pdf_exige_el_token_de_ese_pago_y_un_reporte_desbloqueado` |
+| P14 | El seguimiento no lleva datos del comprador ni del auto, se apaga sin `MAQUINA_URL` y nunca frena ni rompe el cobro (navegador: `frontend/src/lib/__tests__/seguimiento.test.js`) | `backend/tests/test_seguimiento.py::test_contrato_del_aviso`, `backend/tests/test_seguimiento.py::test_nunca_salen_datos_del_comprador_ni_del_auto`, `backend/tests/test_seguimiento.py::test_apagado_sin_direccion`, `backend/tests/test_seguimiento.py::test_una_base_caida_o_lenta_no_frena_ni_rompe`, `backend/tests/test_seguimiento.py::test_el_id_de_visita_viaja_con_el_pago_y_uno_raro_no_cuesta_la_venta` |
+| P15 | Mercado Pago regresa al dominio donde se compró (sólo los nuestros): la llave que abre el reporte vive en el navegador por dominio | `backend/tests/test_payments.py::test_mercado_pago_regresa_al_dominio_donde_se_compro` |
 
 ## 8. Operación
 
@@ -147,7 +155,7 @@ prueba en PostgreSQL real, con el entrelazado forzado por candados (sin `sleep`)
 | VIN publicados | 4 con su dígito (49 CFR 565.15(c)(5) y literatura) + 2 europeos sin dígito norteamericano | `backend/tests/fixtures/vin_publicados.json` |
 | Precios escritos / banderas con faltas | 17 variantes de precio · 10 banderas con falta de ortografía + 3 anuncios legítimos sin banderas graves | `backend/tests/test_formatos_reales.py` |
 | Defectos reproducidos y corregidos en esta ronda | 12, cada uno con su prueba de regresión (mensajes de commit de la rama `calidad/aportes-25nov`) | — |
-| Pruebas | backend 907 (antes 723) · PostgreSQL 16 · E2E 14 escenarios + 1 comprobación · front 46 | CI: `pruebas`, `integracion-pg`, `e2e`, `front` |
+| Pruebas | backend 944 (antes 723) · PostgreSQL 16 · E2E 14 escenarios + 1 comprobación · front 72 | CI: `pruebas`, `integracion-pg`, `e2e`, `front` |
 
 ## 11. Configuración por ambiente
 
@@ -163,6 +171,7 @@ comodines, SQLite y credenciales `TEST-` de Mercado Pago (P9, O6).
 | Base de datos | SQLite local | — | PostgreSQL de Render (`verificarro-db`) |
 | Correo | sin SMTP: el enlace se imprime en consola | — | SMTP del panel · remitente `hola@verificarro.mx` |
 | Sentry | apagado (`SENTRY_DSN` vacío) | la CSP admite `*.sentry.io` | no declarado en `render.yaml`: se carga en el panel si existe |
+| Seguimiento en vivo | apagado (`MAQUINA_URL` y `VITE_MAQUINA_URL` vacías) | igual que producción si la variable está en el panel | https obligatorio; el origen debe estar en la CSP o el build se detiene |
 | Mercado Pago | credenciales `TEST-` | — | credenciales del panel (`TEST-` se rechaza al arrancar) |
 
 ## 12. E2E por rol (escenarios dorados)
@@ -173,7 +182,7 @@ en `e2e/evidencia/` (artefacto del job `e2e`).
 
 | # | Rol · pantalla · función | Pruebas |
 |---|---|---|
-| U1 | Anónimo: inicio, precios de los 4 planes, tablero protegido, pagos fallido/pendiente, privacidad y términos (E01-E03, E11-E14) | `e2e/test_escenarios_dorados.py::test_escenario_dorado` |
+| U1 | Anónimo: inicio, precios de los 2 planes, tablero protegido, pagos fallido/pendiente, privacidad y términos (E01-E03, E11-E14) | `e2e/test_escenarios_dorados.py::test_escenario_dorado` |
 | U2 | Comprador: resumen del tablero (rojos 2, promedio 59, gastado $98), filas como multiconjunto, sin plan mensual (E04-E06) | `e2e/test_escenarios_dorados.py::test_escenario_dorado` |
 | U3 | Lotero: plan Dealer activo, 1 / 500 reportes (E07) | `e2e/test_escenarios_dorados.py::test_escenario_dorado` |
 | U4 | Comprador tras pagar: reporte 47 PRECAUCIÓN del oráculo G24, pago pendiente, sin token no se entrega (E08-E10) | `e2e/test_escenarios_dorados.py::test_escenario_dorado` |

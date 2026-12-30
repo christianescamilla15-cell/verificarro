@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { X, Lock, AlertTriangle, ShieldCheck } from 'lucide-react'
 import { api } from '../lib/api.js'
+import { registrar, visitante } from '../lib/seguimiento.js'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 import WhatsAppButton from './WhatsAppButton.jsx'
 
@@ -40,6 +41,7 @@ export default function PaywallModal({ reportId, onClose }) {
       invoice_number: invoiceNumber.trim() || null,
       tier,
       title_hint: listingUrl ? extractTitleHint(listingUrl) : null,
+      visitante: visitante(),
     })
     setLoading(false)
     if (!res.ok) {
@@ -55,6 +57,7 @@ export default function PaywallModal({ reportId, onClose }) {
         res.data.polling_token,
       )
     } catch { /* localStorage en modo privado puede fallar — ignorable */ }
+    registrar('pago_iniciado', { monto: res.data.amount_mxn, moneda: 'MXN', plan: tier })
     window.location.href = res.data.init_point
   }
 

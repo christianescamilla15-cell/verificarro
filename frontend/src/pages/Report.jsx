@@ -3,10 +3,12 @@ import { ExternalLink, Factory, Globe, FileText } from 'lucide-react'
 import { downloadPdf } from '../lib/api.js'
 import FindingList from '../components/FindingList.jsx'
 import KVTable from '../components/KVTable.jsx'
+import Retro from '../components/Retro.jsx'
 import ScoreChip from '../components/ScoreChip.jsx'
 import VinScanner from '../components/VinScanner.jsx'
 
-export default function ReportView({ reportData }) {
+/** `pago` = { externalRef, token }: con eso el servidor sabe de qué reporte armar el PDF. */
+export default function ReportView({ reportData, pago }) {
   const r = reportData
   const [vinScannerOpen, setVinScannerOpen] = useState(false)
   const [downloading, setDownloading] = useState(false)
@@ -15,7 +17,7 @@ export default function ReportView({ reportData }) {
   async function handleDownload() {
     setDownloading(true)
     try {
-      const blob = await downloadPdf(r)
+      const blob = await downloadPdf(pago)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -304,6 +306,8 @@ export default function ReportView({ reportData }) {
           ))}
         </ol>
       </section>
+
+      <Retro />
 
       {vinScannerOpen && (
         <VinScanner

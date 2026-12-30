@@ -73,7 +73,8 @@ def stack(tmp_path_factory) -> Iterator[dict]:
             "ANTHROPIC_BASE_URL": doble.url,
             "REPUVE_SCRAPER_URL": doble.url,
             "REPUVE_SCRAPER_TOKEN": "e2e",
-            "MP_ACCESS_TOKEN": "TEST-e2e",
+            # Vacía: con cualquier valor, la conciliación preguntaría por el pago pendiente a la API real de MP.
+            "MP_ACCESS_TOKEN": "",
             "MP_WEBHOOK_SECRET": "",
             "SMTP_HOST": "",
             "SENTRY_DSN": "",
@@ -89,7 +90,8 @@ def stack(tmp_path_factory) -> Iterator[dict]:
             cwd=RAIZ / "backend", env=env, stdout=subprocess.DEVNULL, stderr=(tmp / "api.log").open("w"),
         )
         front = subprocess.Popen(
-            ["npx", "vite", "preview", "--host", "127.0.0.1", "--port", str(puerto_front), "--strictPort"],
+            # Sin npx: al terminarlo quedaba vivo su hijo `vite preview` después de las pruebas.
+            ["node", "node_modules/vite/bin/vite.js", "preview", "--host", "127.0.0.1", "--port", str(puerto_front), "--strictPort"],
             cwd=RAIZ / "frontend", env={**os.environ, "VITE_PROXY_API": f"http://127.0.0.1:{puerto_api}"},
             stdout=subprocess.DEVNULL, stderr=(tmp / "front.log").open("w"),
         )

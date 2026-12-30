@@ -68,10 +68,12 @@ marcados como `sync: false` en `render.yaml`:
 | `ANTHROPIC_API_KEY` | tu key de Anthropic Console |
 | `MP_ACCESS_TOKEN` | (paso 4) |
 | `MP_PUBLIC_KEY` | (paso 4) |
-| `MP_WEBHOOK_SECRET` | (paso 4, opcional) |
+| `MP_WEBHOOK_SECRET` | (paso 4; sin ella producción no arranca) |
 | `SMTP_HOST` | `smtp.sendgrid.net` (o Resend) |
 | `SMTP_USER` | `apikey` (literal, así lo pide SendGrid) |
 | `SMTP_PASSWORD` | tu API key de SendGrid |
+| `OPERATOR_KEY` | opcional: abre `POST /api/analyze` para soporte (encabezado `X-Operator-Key`); vacía = cerrada |
+| `MAQUINA_URL`, `MAQUINA_CLAVE` | opcionales: seguimiento en vivo; vacías = apagado |
 
 Después de cada cambio, Render reinicia el servicio automáticamente.
 
@@ -108,6 +110,7 @@ Antes de hacer deploy, agrega:
 | Var | Valor |
 |-----|-------|
 | `VITE_API_BASE` | `https://verificarro-api.onrender.com` |
+| `VITE_MAQUINA_URL` | opcional: seguimiento en vivo y caja de opinión. Agrega antes su origen a `connect-src` en `frontend/vercel.json`; si falta, el build se detiene |
 
 (Sin trailing slash; el frontend concatena los paths.)
 
@@ -329,9 +332,10 @@ Fix:
   haciendo `GET /health` cada 5min ($0).
 - **O subir a Standard** ($25/mo, no duerme).
 
-Mientras tanto, MP reintenta el webhook hasta 5 veces. Si el primer
-intento fue mientras Render dormía, los siguientes deberían
-disparar la generación.
+Mientras tanto, MP reintenta el webhook. Si aun así no llega, el servidor
+concilia solo: al arrancar, cada 10 minutos y cuando el comprador tiene
+abierta la página de su pago, busca en MP los pagos sin acreditar de los
+últimos 7 días. Para revisar pagos cobrados sin reporte, ver `RUNBOOK.md`.
 
 ### "ALTER TABLE ya existe" o "duplicate index"
 
