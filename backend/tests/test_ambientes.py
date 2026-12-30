@@ -32,7 +32,8 @@ def test_lista_los_tres_ambientes_con_api_cors_sentry_y_correo(inventario) -> No
         assert {"api (front)", "cors", "sentry", "correo (SMTP)", "enlace del correo"} <= set(inventario[ambiente])
     assert inventario["produccion"]["ENV"] == "production"
     assert "http://localhost:3009" in inventario["local"]["api (front)"].split()
-    assert "https://verificarro-api.onrender.com" in re.split(r"[\s(),']+", inventario["produccion"]["api (front)"])
+    api = re.search(r"https://[^\s)',]+", inventario["produccion"]["api (front)"])
+    assert api and api.group(0) == "https://verificarro-api.onrender.com"
 
 
 def test_el_repo_no_tiene_cruces_entre_ambientes(inventario) -> None:
