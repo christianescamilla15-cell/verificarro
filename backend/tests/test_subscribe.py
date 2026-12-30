@@ -1,7 +1,7 @@
 """Tests del endpoint /api/payments/subscribe (MP preapproval real).
 
 MOD-013 agregó:
-- Persistencia: subscribe inserta Payment row con tier=search/dealer
+- Los planes mensuales están retirados: contratar responde 410
 - Webhook handler para topic=preapproval que actualiza el Payment según
   el status del preapproval (authorized → PAID, cancelled → FAILED)
 """
@@ -21,7 +21,7 @@ from app.db.base import Base
 from app.db.models import Payment, PaymentStatus
 from app.db.session import get_async_session
 from app.main import app
-from app.services.mercadopago import MpPreapprovalInfo, PreapprovalResult
+from app.services.mercadopago import MpPreapprovalInfo
 
 
 @pytest_asyncio.fixture
@@ -52,95 +52,33 @@ def client(db_factory):
     app.dependency_overrides.clear()
 
 
-def _fake_preapproval(suffix: str = "x") -> PreapprovalResult:
-    """Cada test debe pasar un suffix único para evitar UNIQUE collision
-    en `mp_external_reference`."""
-    return PreapprovalResult(
-        preapproval_id=f"preapp-test-{suffix}",
-        init_point=f"https://www.mercadopago.com.mx/preapproval/{suffix}",
-        external_reference=f"ext-ref-sub-{suffix}",
-        status="pending",
-    )
-
-
 # ---------------------------------------------------------------------------
 # /api/payments/subscribe
 
 
-def test_subscribe_search_tier_creates_preapproval(client) -> None:
-    with patch(
-        "app.api.payments.create_preapproval",
-        return_value=_fake_preapproval("search"),
-    ) as mock:
+@pytest.mark.parametrize("tier", ["search", "dealer"])
+@pytest.mark.parametrize("path", ["subscribe", "checkout"])
+def test_planes_mensuales_fuera_de_venta(client, db_factory, tier, path) -> None:
+    """Los planes mensuales no se pueden contratar por ninguna de las dos
+    rutas: ni se llama a Mercado Pago ni queda un Payment."""
+    with patch("app.api.payments.create_preapproval") as preapproval, \
+         patch("app.api.payments.create_preference") as preference:
         res = client.post(
-            "/api/payments/subscribe",
-            json={
-                "tier": "search",
-                "payer_email": "user@example.com",
-                "name": "Christian H",
-                "phone": "5512345678",
-            },
+            f"/api/payments/{path}",
+            json={"tier": tier, "payer_email": "user@example.com"},
         )
-    assert res.status_code == 200
-    body = res.json()
-    assert body["amount_mxn"] == 199.0
-    assert body["tier"] == "search"
-    assert "mercadopago" in body["init_point"]
-    assert mock.called
-    call_kwargs = mock.call_args.kwargs
-    assert call_kwargs["amount_mxn"] == 199.0
-    assert "Búsqueda activa" in call_kwargs["reason"]
-    # MOD-005: polling_token presente
-    assert body["polling_token"]
-    assert len(body["polling_token"]) == 32
-    # MOD-007: activation_note comunicado al usuario
-    assert "Mercado Pago" in body["activation_note"]
-    assert "1 hora" in body["activation_note"]
-
-
-def test_subscribe_dealer_tier_charges_1499(client) -> None:
-    with patch(
-        "app.api.payments.create_preapproval",
-        return_value=_fake_preapproval("dealer"),
-    ) as mock:
-        res = client.post(
-            "/api/payments/subscribe",
-            json={"tier": "dealer", "payer_email": "dealer@auto.mx"},
-        )
-    assert res.status_code == 200
-    assert res.json()["amount_mxn"] == 1499.0
-    assert "Dealer" in mock.call_args.kwargs["reason"]
-
-
-def test_subscribe_persists_payment_row(client, db_factory) -> None:
-    """MOD-013: subscribe inserta Payment row PENDING en DB para que el
-    webhook preapproval pueda encontrarlo."""
-    with patch(
-        "app.api.payments.create_preapproval",
-        return_value=_fake_preapproval("persist"),
-    ):
-        client.post(
-            "/api/payments/subscribe",
-            json={"tier": "search", "payer_email": "persist@example.com"},
-        )
+    assert res.status_code == 410
+    assert "ya no están a la venta" in res.json()["detail"]
+    assert not preapproval.called
+    assert not preference.called
 
     import asyncio
 
-    async def _check():
+    async def _count() -> int:
         async with db_factory() as s:
-            r = await s.execute(
-                select(Payment).where(
-                    Payment.mp_external_reference == "ext-ref-sub-persist"
-                )
-            )
-            return r.scalar_one()
+            return len((await s.execute(select(Payment))).scalars().all())
 
-    p = asyncio.run(_check())
-    assert p.tier == "search"
-    assert p.status == PaymentStatus.PENDING
-    assert p.amount_mxn == 199.0
-    assert p.payer_email == "persist@example.com"
-    assert p.mp_preference_id == "preapp-test-persist"  # almacena preapproval_id
+    assert asyncio.run(_count()) == 0
 
 
 def test_subscribe_basic_tier_rejected(client) -> None:
@@ -159,19 +97,6 @@ def test_subscribe_invalid_email_rejected(client) -> None:
         json={"tier": "search", "payer_email": "x"},
     )
     assert res.status_code == 422
-
-
-def test_subscribe_mp_failure_returns_503(client) -> None:
-    with patch(
-        "app.api.payments.create_preapproval",
-        side_effect=RuntimeError("MP timeout"),
-    ):
-        res = client.post(
-            "/api/payments/subscribe",
-            json={"tier": "search", "payer_email": "u@example.com"},
-        )
-    assert res.status_code == 503
-    assert "MP" in res.json()["detail"] or "suscripción" in res.json()["detail"].lower()
 
 
 # ---------------------------------------------------------------------------

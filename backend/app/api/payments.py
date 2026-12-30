@@ -94,6 +94,19 @@ class CheckoutRequest(BaseModel):
     )
 
 
+# Planes mensuales fuera de venta desde el 30-dic-2026: cobraban sin entregar
+# lo anunciado. El webhook los sigue atendiendo para poder cancelar los que
+# existan. Para volver a venderlos hay que entregar primero lo que prometen.
+RETIRED_TIERS = frozenset({"search", "dealer"})
+
+
+def _retired_tier_error() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Los planes mensuales ya no están a la venta.",
+    )
+
+
 class CheckoutResponse(BaseModel):
     payment_id: str
     external_reference: str
@@ -139,6 +152,8 @@ async def checkout(
     se registre con el mismo email (matching por email es trabajo
     futuro — ver MOD-038).
     """
+    if req.tier in RETIRED_TIERS:
+        raise _retired_tier_error()
     amount = _amount_for_tier(req.tier, settings)
     external_ref = str(uuid.uuid4())
 
@@ -270,6 +285,8 @@ async def subscribe(
     dashboard del usuario refleje correctamente cuando su plan está
     activo y cuándo expira.
     """
+    if req.tier in RETIRED_TIERS:
+        raise _retired_tier_error()
     amount = _amount_for_tier(req.tier, settings)
 
     reason_label = "Búsqueda activa" if req.tier == "search" else "Dealer / Lotero"

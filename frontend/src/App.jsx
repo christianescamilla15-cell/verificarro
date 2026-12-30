@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import { Analytics } from '@vercel/analytics/react'
 import { SpeedInsights } from '@vercel/speed-insights/react'
 import Header from './components/Header.jsx'
@@ -17,7 +17,6 @@ const AuthVerify = lazy(() => import('./pages/AuthVerify.jsx'))
 const CheckoutFailure = lazy(() => import('./pages/CheckoutFailure.jsx'))
 const CheckoutPending = lazy(() => import('./pages/CheckoutPending.jsx'))
 const CheckoutSuccess = lazy(() => import('./pages/CheckoutSuccess.jsx'))
-const CheckoutTier = lazy(() => import('./pages/CheckoutTier.jsx'))
 const Dashboard = lazy(() => import('./pages/Dashboard.jsx'))
 const Login = lazy(() => import('./pages/Login.jsx'))
 const Pricing = lazy(() => import('./pages/Pricing.jsx'))
@@ -54,7 +53,8 @@ export default function App() {
           <Route path="/precios" element={<Pricing />} />
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/preview/:reportId" element={<PreviewReport />} />
-          <Route path="/checkout-tier" element={<CheckoutTier />} />
+          {/* Planes mensuales retirados (30-dic-2026): ligas viejas van a precios */}
+          <Route path="/checkout-tier" element={<Navigate to="/precios" replace />} />
           <Route path="/login" element={<Login />} />
           <Route path="/auth/verify" element={<AuthVerify />} />
           <Route path="/checkout/success" element={<CheckoutSuccess />} />
