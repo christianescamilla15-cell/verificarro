@@ -37,6 +37,8 @@ lxml==6.1.3
 reportlab==4.2.5
 Pillow==13.0.0
 imagehash==4.3.2
+# Lee el QR de la factura (invoice_qr.py). Rueda de ~1 MB, sin librerías del sistema.
+zxing-cpp==3.2.3
 python-multipart==0.0.33
 sqlalchemy[asyncio]==2.1.8
 asyncpg==0.32.0

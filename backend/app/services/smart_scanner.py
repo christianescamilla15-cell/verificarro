@@ -52,6 +52,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Literal
 
+from app.analyzers.plates import is_valid_plate
 from app.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -249,7 +250,7 @@ sola palabra:
 
 - "plate" si ves una placa vehicular (rectángulo metálico con caracteres)
 - "vin" si ves el NIV/VIN del auto (sticker con 17 caracteres)
-- "invoice" si ves una factura del auto (papel con SAT/CFDI/RFC)
+- "invoice" si ves una factura del auto (papel con SAT/CFDI/RFC) o un código QR
 - "none" si la foto NO muestra ninguno de los 3 anteriores
 - "unclear" si está demasiado borroso/oscuro para decidir
 
@@ -357,7 +358,7 @@ def parse_scan_response(raw_json: str) -> SmartScanResult:
     if type_value == "vin" and value and len(value) != 17:
         confidence = "low"
         notes = f"{notes} | VIN extraído tiene {len(value)} chars (esperaban 17)".strip(" |")
-    if type_value == "plate" and value and not (5 <= len(value) <= 7):
+    if type_value == "plate" and value and not is_valid_plate(value):
         confidence = "low"
         notes = f"{notes} | Placa extraída tiene {len(value)} chars (esperaban 5-7)".strip(" |")
 

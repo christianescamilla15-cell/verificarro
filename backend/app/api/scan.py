@@ -20,6 +20,7 @@ muestra el aviso y el usuario igual puede seguir al pago — el unlock
 se queda con la opción de REPUVE manual a futuro.
 """
 
+import asyncio
 import hashlib
 import logging
 import re
@@ -29,10 +30,15 @@ from typing import Any, Literal
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from app.analyzers.plates import is_valid_plate, normalize_plate
+from app.analyzers.rules_version import current_rules_version
 from app.db.models import ReportRecord, ReportStatus
 from app.db.session import SessionDep
+from app.models.report import AnalyzeRequest, InvoiceExtra
 from app.rate_limit import limiter
+from app.services.invoice_qr import read_sat_qr
 from app.services.pipeline import run_preview_pipeline
+from app.services.pipeline.invoice import build_invoice_data
 from app.services.plate_ocr import scan_plate_from_image
 from app.services.smart_scanner import precheck_image, smart_scan
 
@@ -65,6 +71,9 @@ class PlateScanRequest(BaseModel):
     )
     manual_plate: str | None = Field(default=None, max_length=16)
     manual_vin: str | None = Field(default=None, max_length=24)
+    invoice_extra: InvoiceExtra | None = Field(
+        default=None, description="Factura leída en un escaneo anterior; se guarda con el reporte previo",
+    )
 
 
 class PlateScanResponse(BaseModel):
@@ -218,6 +227,11 @@ async def scan_plate(
 
     # MOD-018: ValueError del pipeline → 400 vía global handler en main.py
     report = await run_preview_pipeline(plate=plate, vin=vin)
+    report.rules_version = current_rules_version()
+    if body.invoice_extra:
+        # Se guarda aquí porque el pago sólo recibe el id de este reporte: lo que no quede, el SAT no lo revisa.
+        invoice_extra = body.invoice_extra.model_dump(exclude_none=True)
+        report.invoice = build_invoice_data(AnalyzeRequest(invoice_extra=invoice_extra))
 
     listing_hash = _hash_preview(plate=plate, vin=vin)
     record = ReportRecord(
@@ -233,6 +247,7 @@ async def scan_plate(
         score=report.score,
         risk_level=report.risk_level.value,
         report_json=report.model_dump(mode="json"),
+        rules_version=report.rules_version,
         expires_at=datetime.now(UTC) + timedelta(hours=PREVIEW_TTL_HOURS),
     )
     session.add(record)
@@ -287,6 +302,9 @@ async def _resolve_plate_and_vin(
             "scan/plate image received: size=%dKB media_type=%s",
             img_size_kb, body.media_type,
         )
+        qr = await asyncio.to_thread(read_sat_qr, body.image_base64)
+        if qr:
+            return None, None, None, None, "invoice", await _complete_invoice(body, qr)
         try:
             result = await smart_scan(body.image_base64, body.media_type)
         except RuntimeError as exc:
@@ -351,7 +369,8 @@ async def _resolve_plate_and_vin(
             # Factura detectada — devuelve invoice_extra para que el
             # caller maneje el flow especial (mostrar datos extraídos
             # y pedir escaneo de placa o VIN para complementar).
-            return None, None, None, None, "invoice", result.extra
+            extra = InvoiceExtra.model_validate(result.extra).model_dump(exclude_none=True)
+            return None, None, None, None, "invoice", extra
 
         # FALLBACK: smart_scan no extrajo placa valida (type=plate con
         # value vacio/longitud mala, o type=unknown). Antes de rendirnos,
@@ -416,8 +435,8 @@ async def _resolve_plate_and_vin(
         )
 
     if body.manual_plate:
-        plate = _normalize(body.manual_plate)
-        if not (5 <= len(plate) <= 7):
+        plate = normalize_plate(body.manual_plate)
+        if not is_valid_plate(plate):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="La placa debe tener entre 5 y 7 caracteres alfanuméricos.",
@@ -437,6 +456,18 @@ async def _resolve_plate_and_vin(
         status_code=status.HTTP_400_BAD_REQUEST,
         detail="Se requiere image_base64, manual_plate o manual_vin.",
     )
+
+
+async def _complete_invoice(body: PlateScanRequest, qr: dict[str, Any]) -> dict[str, Any]:
+    """Suma al QR lo que sólo está impreso (marca, modelo, año, NIV). El QR manda; sin IA, basta el QR."""
+    printed: dict[str, Any] = {}
+    try:
+        result = await smart_scan(body.image_base64 or "", body.media_type)
+        if result.type == "invoice":
+            printed = result.extra
+    except Exception as exc:  # noqa: BLE001 — ya tenemos lo que pide el SAT; la IA sólo complementa
+        logger.warning("La factura se leyó sólo por su QR: %s", type(exc).__name__)
+    return InvoiceExtra.model_validate({**printed, **qr}).model_dump(exclude_none=True)
 
 
 def _normalize(s: str) -> str:

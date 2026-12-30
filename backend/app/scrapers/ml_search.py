@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from bs4 import BeautifulSoup
 
 from app.config import get_settings
+from app.scrapers.money import mxn_amount
 
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -196,7 +197,8 @@ def _find_location(lines: list[str]) -> str:
 
 
 def _coerce_money(s: str | None) -> float:
-    if not s:
-        return 0.0
-    cleaned = re.sub(r"[^0-9]", "", s)
-    return float(cleaned) if cleaned else 0.0
+    """Precio en pesos de la tarjeta; 0 si no hay monto o viene en dólares (no entra al precio justo).
+
+    Antes se borraba todo lo que no era dígito: «185,000.50» se leía como 18,500,050.
+    """
+    return mxn_amount(s) or 0.0

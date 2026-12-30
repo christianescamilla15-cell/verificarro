@@ -1,13 +1,19 @@
-import { defineConfig } from 'vite'
+import { readFileSync } from 'node:fs'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { exigirPermisoCsp } from './src/lib/permisoCsp.js'
 
-export default defineConfig({
+// API a la que el proxy local manda /api (dev y `vite preview`, que hereda `server.proxy`). El E2E la cambia
+// con VITE_PROXY_API para levantar su propio backend sembrado sin chocar con uno que ya corra en 3009.
+const API_LOCAL = process.env.VITE_PROXY_API || 'http://localhost:3009'
+
+const config = {
   plugins: [react()],
   server: {
     port: 5173,
     proxy: {
-      '/api': 'http://localhost:3009',
-      '/health': 'http://localhost:3009',
+      '/api': API_LOCAL,
+      '/health': API_LOCAL,
     },
   },
   build: {
@@ -33,4 +39,15 @@ export default defineConfig({
       },
     },
   },
+}
+
+export default defineConfig(({ command, mode }) => {
+  if (command === 'build') {
+    // El CSP de vercel.json es fijo: si no deja pasar a la base común, el navegador tira cada aviso en silencio.
+    exigirPermisoCsp(
+      loadEnv(mode, process.cwd(), 'VITE_').VITE_MAQUINA_URL,
+      JSON.parse(readFileSync(new URL('./vercel.json', import.meta.url), 'utf8')),
+    )
+  }
+  return config
 })

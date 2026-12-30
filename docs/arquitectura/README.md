@@ -70,7 +70,7 @@ C4Component
     Component(anal, "Analizadores puros", "app/analyzers/*", "vin_decoder, vin_check, scoring, description, seller, invoice_validator, price_estimator, exif, photo")
     Component(scr, "Scrapers", "app/scrapers/*", "mercadolibre, ml_search, multi_marketplace, repuve (+ stealth)")
     Component(ocr, "Escáner inteligente", "app/services/smart_scanner.py, plate_ocr, vin_ocr, repuve_screenshot_ocr", "Clasifica la imagen y extrae placa/VIN/CFDI con Claude")
-    Component(pagos, "Pagos", "app/api/payments.py + app/services/mercadopago.py", "Checkout, suscripciones, webhook HMAC, máquina de estados del pago")
+    Component(pagos, "Pagos", "app/api/payments.py + app/services/{mercadopago,payment_sync}.py", "Checkout, webhook HMAC, máquina de estados del pago, conciliación cada 10 min")
     Component(gen, "Generador de reportes", "app/services/report_generator.py", "Desbloqueo preview → unlocked, caché 24 h, recuperación de huérfanos, PDF y correo")
     Component(seg, "Seguridad transversal", "rate_limit.py, services/crypto.py, services/auth.py, photo_fetcher.py", "Límites por IP, PII con Fernet, JWT/enlace mágico, anti-SSRF")
   }

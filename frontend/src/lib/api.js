@@ -6,6 +6,8 @@
  * - Errores HTTP se traducen a { ok: false, error, status, detail }
  */
 
+import { registrar, rutaLimpia } from './seguimiento.js'
+
 const API_BASE = import.meta.env.VITE_API_BASE || ''
 const TOKEN_KEY = 'verificarro_jwt'
 
@@ -53,6 +55,7 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
     })
   } catch (err) {
     const isAbort = err.name === 'AbortError'
+    registrar('error', { donde: rutaLimpia(path), estado: isAbort ? 'tiempo' : 'red' })
     return {
       ok: false,
       status: 0,
@@ -79,6 +82,8 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
   }
 
   if (!response.ok) {
+    // 401 es una sesión vencida, no una falla. Sólo sale la ruta sin llaves y el número, nunca el mensaje.
+    if (response.status !== 401) registrar('error', { donde: rutaLimpia(path), estado: response.status })
     return {
       ok: false,
       status: response.status,
@@ -121,8 +126,8 @@ export function warmupBackend() {
     })
 }
 
-/** Helper específico: descargar PDF como Blob. */
-export async function downloadPdf(report) {
+/** Descarga el PDF del reporte pagado. El servidor lo arma con lo guardado; aquí sólo se dice cuál pago es. */
+export async function downloadPdf({ externalRef, token: tokenDePago }) {
   const token = getToken()
   const res = await fetch(`${API_BASE}/api/analyze/pdf`, {
     method: 'POST',
@@ -130,7 +135,7 @@ export async function downloadPdf(report) {
       'Content-Type': 'application/json',
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
-    body: JSON.stringify(report),
+    body: JSON.stringify({ external_reference: externalRef, token: tokenDePago }),
   })
   if (!res.ok) {
     throw new Error(`PDF download falló: ${res.status}`)

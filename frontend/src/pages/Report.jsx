@@ -1,12 +1,23 @@
 import { useState } from 'react'
 import { ExternalLink, Factory, Globe, FileText } from 'lucide-react'
 import { downloadPdf } from '../lib/api.js'
+import { pesos } from '../lib/pesos.js'
 import FindingList from '../components/FindingList.jsx'
 import KVTable from '../components/KVTable.jsx'
+import Retro from '../components/Retro.jsx'
 import ScoreChip from '../components/ScoreChip.jsx'
 import VinScanner from '../components/VinScanner.jsx'
 
-export default function ReportView({ reportData }) {
+const RESPUESTA_SAT = {
+  vigente: '✅ Vigente: el SAT la tiene con estos mismos datos',
+  cancelado: '🚨 Cancelada: no respalda la venta',
+  no_coincide: '⚠️ No coincide: el folio existe, pero con otro RFC u otro total',
+  no_encontrado: '⚠️ No encontrada: el SAT no tiene ese folio',
+}
+const SIN_RESPUESTA_SAT = 'Sin revisar. Consúltala tú, gratis, en verificacfdi.facturaelectronica.sat.gob.mx'
+
+/** `pago` = { externalRef, token }: con eso el servidor sabe de qué reporte armar el PDF. */
+export default function ReportView({ reportData, pago }) {
   const r = reportData
   const [vinScannerOpen, setVinScannerOpen] = useState(false)
   const [downloading, setDownloading] = useState(false)
@@ -15,7 +26,7 @@ export default function ReportView({ reportData }) {
   async function handleDownload() {
     setDownloading(true)
     try {
-      const blob = await downloadPdf(r)
+      const blob = await downloadPdf(pago)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -283,12 +294,11 @@ export default function ReportView({ reportData }) {
           </h2>
           <KVTable rows={[
             ['Folio declarado', r.invoice.invoice_number || '—'],
-            ['UUID CFDI', r.invoice.folio_fiscal_uuid || (r.invoice.invoice_number ? '(no parece UUID — pide el archivo XML CFDI al vendedor)' : '—')],
-            ['Estado SAT', r.invoice.sat_status
-              ? r.invoice.sat_status === 'vigente' ? '✅ Vigente'
-                : r.invoice.sat_status === 'cancelado' ? '🚨 Cancelada'
-                : '⚠️ No encontrada'
-              : 'Pendiente verificar contra SAT (próxima feature)'],
+            ['Folio fiscal', r.invoice.folio_fiscal_uuid || (r.invoice.invoice_number ? '(no parece UUID — pide el archivo XML CFDI al vendedor)' : '—')],
+            ...(r.invoice.rfc_emisor ? [['RFC de quien facturó', r.invoice.rfc_emisor]] : []),
+            ...(r.invoice.rfc_receptor ? [['RFC a quien se facturó', r.invoice.rfc_receptor]] : []),
+            ...(r.invoice.total_mxn ? [['Total', pesos(r.invoice.total_mxn)]] : []),
+            ['Qué contestó el SAT', RESPUESTA_SAT[r.invoice.sat_status] || SIN_RESPUESTA_SAT],
           ]} />
           {r.invoice.notes && (
             <p className="invoice-notes">{r.invoice.notes}</p>
@@ -304,6 +314,8 @@ export default function ReportView({ reportData }) {
           ))}
         </ol>
       </section>
+
+      <Retro />
 
       {vinScannerOpen && (
         <VinScanner

@@ -89,4 +89,7 @@ def _set_engine_for_tests(engine, factory) -> None:
     _session_factory = factory
 
 
-SessionDep = Annotated[AsyncSession, Depends(get_async_session)]
+# `scope="function"`: el commit ocurre al terminar la función, ANTES de contestar y de correr las tareas en segundo
+# plano. Con el alcance por omisión de FastAPI ≥ 0.118 («request») ocurría después: la tarea que entrega el reporte leía
+# el pago todavía en `pending` y se retiraba, y un commit fallido ya había contestado 200.
+SessionDep = Annotated[AsyncSession, Depends(get_async_session, scope="function")]

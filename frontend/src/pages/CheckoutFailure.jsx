@@ -1,3 +1,5 @@
+import Retro from '../components/Retro.jsx'
+
 export default function CheckoutFailure() {
   return (
     <div className="auth-card">
@@ -12,6 +14,7 @@ export default function CheckoutFailure() {
       </ul>
       <p>No se te cobró nada. Puedes intentar de nuevo:</p>
       <a href="/" className="primary big">Volver al inicio</a>
+      <Retro />
     </div>
   )
 }

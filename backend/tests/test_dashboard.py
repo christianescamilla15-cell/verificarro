@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.db.base import Base
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus, User
+from app.models.report import RiskLevel
 from app.db.session import get_async_session
 from app.main import app
 from app.services.auth import create_session_token
@@ -149,10 +150,12 @@ def test_dashboard_aggregates_mixed_risk_reports(client, db_factory) -> None:
         db_factory,
         user_id,
         [
-            {"score": 90, "risk_level": "low"},
-            {"score": 60, "risk_level": "medium"},
-            {"score": 30, "risk_level": "high"},
-            {"score": 30, "risk_level": "high"},
+            # Los valores que escribe el pipeline (antes la prueba sembraba "low/medium/high", que nada
+            # escribe, y por eso no vio que «Reportes en rojo» marcaba 0 en producción).
+            {"score": 90, "risk_level": RiskLevel.GREEN.value},
+            {"score": 60, "risk_level": RiskLevel.YELLOW.value},
+            {"score": 30, "risk_level": RiskLevel.RED.value},
+            {"score": 30, "risk_level": RiskLevel.RED.value},
         ],
     )
     _seed_payment(

@@ -6,16 +6,16 @@ Tres fases:
 - **B** (smart scanner): si el smart scanner extrajo `invoice_extra`
   del CFDI, se enriquece el `InvoiceData` con folio_fiscal_uuid, RFCs,
   fecha, total. Cross-validación contra listing detecta discrepancias.
-- **C** (SAT verify): si hay UUID + RFCs + total, se llama al portal
-  oficial SAT y se guarda `sat_status` (vigente / cancelado /
-  no_encontrado). Findings de gravedad alta cuando aplica.
+- **C** (SAT verify): si hay UUID + RFCs + total, se pregunta al SAT y se
+  guarda `sat_status` (vigente / cancelado / no_coincide / no_encontrado).
+  `sat_finding` lo traduce a bandera según qué tan exactos son los datos.
 """
 
 import logging
 import re
 from datetime import UTC, datetime
 
-from app.models.report import AnalyzeRequest, InvoiceData
+from app.models.report import AnalyzeRequest, DescriptionFinding, InvoiceData
 from app.services.sat_verify import verify_cfdi
 
 logger = logging.getLogger(__name__)
@@ -49,7 +49,9 @@ def build_invoice_data(req: AnalyzeRequest) -> InvoiceData | None:
     folio_fiscal_uuid = None
     if invoice_number and _UUID_RE.match(invoice_number):
         folio_fiscal_uuid = invoice_number
-    if not folio_fiscal_uuid and extra_uuid:
+    if extra_uuid:
+        # El folio leído viene con SU total y SUS RFC. Mezclarlo con otro escrito a mano haría que el SAT conteste
+        # «no coincide» sobre una factura buena.
         folio_fiscal_uuid = extra_uuid
 
     fecha_dt = None
@@ -75,12 +77,17 @@ def build_invoice_data(req: AnalyzeRequest) -> InvoiceData | None:
         rfc_receptor=invoice_extra.get("rfc_receptor"),
         fecha=fecha_dt,
         total_mxn=total_mxn,
+        marca=invoice_extra.get("marca"),
+        modelo=invoice_extra.get("modelo"),
+        ano=invoice_extra.get("ano"),
+        niv=invoice_extra.get("niv"),
+        leido_de=invoice_extra.get("leido_de"),
         notes=(
-            "Pídele al vendedor la factura ORIGINAL (impresa o XML CFDI). "
-            "Verifica que el folio coincida con el que aquí declaraste, que "
-            "los datos del auto (marca/modelo/año/NIV) matcheen el anuncio, "
-            "y que el RFC del receptor sea el del vendedor actual. Si no "
-            "tiene factura o el folio no coincide, NO COMPRES."
+            "Pide la factura ORIGINAL y compara el folio, los RFC y el total "
+            "impresos con los de este reporte. Revisa que marca, modelo, año "
+            "y NIV sean los del auto que ves. Si quien vende no es a quien se "
+            "le facturó, pide los endosos. El SAT confirma que la factura "
+            "existe; no confirma quién es hoy el dueño ni si el auto debe algo."
         ),
     )
 
@@ -120,9 +127,37 @@ async def build_invoice_data_with_verification(
         return invoice_data
 
     return invoice_data.model_copy(update={
-        "sat_status": sat.status if sat.status in ("vigente", "cancelado", "no_encontrado") else None,
+        "sat_status": sat.status,
         "sat_checked_at": datetime.now(UTC),
     })
+
+
+def sat_finding(invoice: InvoiceData) -> DescriptionFinding | None:
+    """Bandera según lo que contestó el SAT. Vigente o sin respuesta: ninguna.
+
+    Si los datos salieron de una foto o se escribieron a mano, «no encontrada» y «no coincide» también pueden ser un
+    carácter mal leído. Con el QR no: son los datos exactos, y sólo entonces la bandera es grave.
+    """
+    exact = invoice.leido_de == "qr"
+    recheck = "" if exact else " Puede ser un carácter mal leído: escanea el código QR de la factura para confirmarlo."
+    if invoice.sat_status == "cancelado":
+        severity, text = "high", (
+            f"El SAT dice que la factura {invoice.folio_fiscal_uuid} está CANCELADA. Una factura cancelada no "
+            "respalda la venta: pide la que la sustituye antes de pagar."
+        )
+    elif invoice.sat_status == "no_coincide":
+        severity, text = "high" if exact else "medium", (
+            f"El SAT sí tiene el folio {invoice.folio_fiscal_uuid}, pero con otro RFC u otro total. Así se ve una "
+            f"factura real a la que le cambiaron datos.{recheck}"
+        )
+    elif invoice.sat_status == "no_encontrado":
+        severity, text = "high" if exact else "medium", (
+            f"El SAT no tiene ninguna factura con el folio {invoice.folio_fiscal_uuid}. No pagues hasta que el "
+            f"vendedor lo aclare.{recheck}"
+        )
+    else:
+        return None
+    return DescriptionFinding(flag="vague_history", severity=severity, excerpt=text)
 
 
 def build_questions_for_seller(

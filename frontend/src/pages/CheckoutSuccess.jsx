@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
+import Retro from '../components/Retro.jsx'
 import Spinner from '../components/Spinner.jsx'
 import ReportView from './Report.jsx'
 
@@ -17,6 +18,7 @@ export default function CheckoutSuccess() {
 
   const [paymentStatus, setPaymentStatus] = useState(null)
   const [report, setReport] = useState(null)
+  const [token, setToken] = useState(null)
   const [error, setError] = useState(null)
   const [attempts, setAttempts] = useState(0)
   const attemptsRef = useRef(0)  // MOD-006: leer attempts sin re-disparar effect
@@ -67,11 +69,9 @@ export default function CheckoutSuccess() {
       }
       setPaymentStatus(res.data.status)
       if (res.data.report_status === 'unlocked' && res.data.report_json) {
+        // El token se conserva: lo pide la descarga del PDF, y borrarlo dejaba sin reporte a quien recargaba la página.
+        setToken(pollingToken)
         setReport(res.data.report_json)
-        // Cleanup del token: ya no lo necesitamos
-        try {
-          localStorage.removeItem(`verificarro_polling_${externalRef}`)
-        } catch { /* ignore */ }
         return
       }
       if (res.data.status === 'failed') {
@@ -105,12 +105,13 @@ export default function CheckoutSuccess() {
       <div className="auth-card">
         <h1>⚠️ {error}</h1>
         <a href="/" className="primary">Volver al inicio</a>
+        <Retro />
       </div>
     )
   }
 
   if (report) {
-    return <ReportView reportData={report} />
+    return <ReportView reportData={report} pago={{ externalRef, token }} />
   }
 
   return (

@@ -1,9 +1,13 @@
+import asyncio
+import os
+import time
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 
 from app import __version__
 from app.config import Settings, get_settings
+from app.services.sat_verify import verify_cfdi
 
 router = APIRouter(tags=["health"])
 
@@ -12,7 +16,30 @@ SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 @router.get("/health")
 async def health() -> dict:
-    return {"status": "ok", "version": __version__, "service": "verificarro"}
+    # Render pone RENDER_GIT_COMMIT: con él, el humo sabe si ya contesta la versión recién publicada.
+    commit = os.environ.get("RENDER_GIT_COMMIT", "")[:7]
+    return {"status": "ok", "version": __version__, "service": "verificarro", "commit": commit}
+
+
+_SAT_TTL_SEC = 600.0
+_sat_lock = asyncio.Lock()
+_sat_last: dict[str, float | bool] = {}
+
+
+@router.get("/health/sat")
+async def health_sat(response: Response) -> dict:
+    """¿Este servidor puede preguntarle al SAT?
+
+    Pregunta por un folio inventado con el RFC genérico: «no encontrado» es la respuesta sana. Existe porque la consulta
+    estuvo rota sin que nada avisara. Se pregunta a lo más una vez cada 10 minutos, la pidan cuantos la pidan.
+    """
+    async with _sat_lock:
+        if not _sat_last or time.monotonic() - _sat_last["at"] > _SAT_TTL_SEC:
+            result = await verify_cfdi("11111111-2222-3333-4444-555555555555", "XAXX010101000", "XAXX010101000", 1.0)
+            _sat_last.update(at=time.monotonic(), ok=result.status == "no_encontrado")
+    if not _sat_last["ok"]:
+        response.status_code = 503
+    return {"sat": "ok" if _sat_last["ok"] else "sin respuesta"}
 
 
 @router.get("/api/config")

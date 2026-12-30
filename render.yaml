@@ -99,6 +99,16 @@ services:
       - key: SMTP_FROM_NAME
         value: Verificarro
 
+      # --- Clave de operador: abre POST /api/analyze para soporte. Vacía = cerrada para todos ---
+      - key: OPERATOR_KEY
+        sync: false
+
+      # --- Seguimiento en vivo (base común). Vacías = no se manda nada ---
+      - key: MAQUINA_URL
+        sync: false # https://... sin diagonal final
+      - key: MAQUINA_CLAVE
+        sync: false
+
       # --- Pricing ---
       - key: PRICE_BASIC_MXN
         value: "49"

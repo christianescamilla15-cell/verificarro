@@ -81,24 +81,36 @@ docker compose up -d
 ## Pruebas
 
 ```bash
-# Backend: 723 pruebas + 2 en vivo (omitidas salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1), ~30 s, sin red
+# Backend: 944 pruebas + 2 en vivo (omitidas salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1), ~30 s, sin red
 cd backend && python -m pytest -q --cov=app
 
-# Frontend: vitest (46 pruebas) + build
+# Integración contra PostgreSQL real: migraciones, concurrencia, longitudes (ver backend/tests/pg/conftest.py)
+cd backend && VERIFICARRO_PG_URL=postgresql+asyncpg://verificarro@127.0.0.1:55439/verificarro pytest -m pg tests/pg
+
+# E2E por rol: 14 escenarios dorados en modo lectura (front construido + Chromium de Playwright)
+pytest e2e -q
+
+# Adónde apunta cada ambiente (falla si un destino de desarrollo llega a producción o al revés)
+cd backend && python scripts/ambientes.py
+
+# Frontend: vitest (72 pruebas) + build
 cd frontend && npm run test:run && npm run build
 ```
 
 La compuerta no es el % de cobertura (≈71 %) sino **una prueba por regla de negocio**: VIN e ISO 3779,
 consultas a REPUVE/SAT/NHTSA, puntaje, máquinas de estado de pago y reporte (incluidas las transiciones
 inválidas). La tabla vive en [`docs/reglas.md`](docs/reglas.md) y una prueba verifica que cada referencia
-exista. Las pruebas no descargan navegadores ni salen a internet ([ADR 0004](docs/adr/0004-pruebas-hermeticas-sin-navegador.md)).
+exista. El puntaje y el precio justo se comparan señal por señal contra oráculos calculados a mano
+(`backend/tests/golden/`), y las invariantes entre corridas, las cifras de control y la configuración por
+ambiente están en las secciones 9-11 del mismo documento. Las pruebas no descargan navegadores ni salen a internet ([ADR 0004](docs/adr/0004-pruebas-hermeticas-sin-navegador.md)).
 
 ## Deploy
 
 - **Backend**: auto-deploy de Render en cada push a `master`
 - **Frontend**: manual `cd frontend && vercel --prod`
 
-CI/CD GitHub Actions corre `ci` (pytest + vitest + build) y `seguridad` en cada PR y push a `master`.
+CI/CD GitHub Actions corre `ci` (pytest, integración con PostgreSQL, E2E por rol, vitest + build, imagen) y
+`seguridad` en cada PR y push a `master`.
 Checks a marcar como requeridos al proteger `master`: los jobs de `ci.yml` y `seguridad.yml`.
 Operación, prueba de humo (`herramientas/humo.sh`) y reversa: [`RUNBOOK.md`](RUNBOOK.md).
 

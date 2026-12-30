@@ -1,3 +1,5 @@
+import Retro from '../components/Retro.jsx'
+
 export default function CheckoutPending() {
   return (
     <div className="auth-card">
@@ -10,6 +12,7 @@ export default function CheckoutPending() {
         OXXO confirma en ~30 minutos. SPEI suele ser instantáneo.
       </p>
       <a href="/" className="primary big">Volver al inicio</a>
+      <Retro />
     </div>
   )
 }

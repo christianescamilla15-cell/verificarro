@@ -34,6 +34,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import urlsplit
 
 from app.config import get_settings
 
@@ -59,6 +60,7 @@ class MpPaymentInfo:
     status_detail: str
     external_reference: str | None
     transaction_amount: float | None
+    visitante: str | None = None  # id aleatorio de la visita que empezó el pago (viaja en `metadata`)
 
 
 @dataclass(frozen=True)
@@ -89,6 +91,10 @@ def _get_sdk():
     return mercadopago.SDK(settings.mp_access_token)
 
 
+def _con_origen(url: str, origen: str | None) -> str:
+    return origen + urlsplit(url).path if origen else url
+
+
 async def create_preference(
     *,
     title: str,
@@ -96,6 +102,7 @@ async def create_preference(
     external_reference: str | None = None,
     payer_email: str | None = None,
     metadata: dict[str, Any] | None = None,
+    return_origin: str | None = None,
 ) -> CheckoutPreference:
     """Crea una Preference de checkout. Wraps el call sync del SDK.
 
@@ -108,6 +115,10 @@ async def create_preference(
         payer_email: email del pagador (si lo conocemos, MP pre-llena el
             checkout).
         metadata: dict opcional con info extra (listing URL, etc.).
+        return_origin: dominio donde está comprando (ya validado). El sitio
+            vive en tres dominios y la llave del pago se guarda en el
+            navegador POR dominio: regresar a otro deja al comprador sin
+            su reporte.
 
     Returns:
         `CheckoutPreference` con `init_point` para redirigir al usuario.
@@ -124,9 +135,9 @@ async def create_preference(
         }],
         "external_reference": ext_ref,
         "back_urls": {
-            "success": settings.mp_success_url,
-            "failure": settings.mp_failure_url,
-            "pending": settings.mp_pending_url,
+            "success": _con_origen(settings.mp_success_url, return_origin),
+            "failure": _con_origen(settings.mp_failure_url, return_origin),
+            "pending": _con_origen(settings.mp_pending_url, return_origin),
         },
         "auto_return": "approved",
         "statement_descriptor": "VERIFICARRO",
@@ -316,11 +327,38 @@ async def get_payment_info(mp_payment_id: str) -> MpPaymentInfo:
             f"status={response.get('status')}"
         )
 
-    p = response["response"]
+    return _to_payment_info(response["response"])
+
+
+def _to_payment_info(p: dict[str, Any]) -> MpPaymentInfo:
     return MpPaymentInfo(
         payment_id=str(p["id"]),
         status=p.get("status", "unknown"),
         status_detail=p.get("status_detail", ""),
         external_reference=p.get("external_reference"),
         transaction_amount=p.get("transaction_amount"),
+        visitante=(p.get("metadata") or {}).get("visitante"),
     )
+
+
+async def search_payments(external_reference: str) -> list[MpPaymentInfo]:
+    """Pagos de Mercado Pago con esta referencia (puede haber varios: rechazado y reintento).
+
+    Usado por la conciliación. Tope de 10 s y un reintento: corre en segundo plano y vuelve a pasar en 10 minutos.
+    """
+
+    def _sync_search() -> dict[str, Any]:
+        from mercadopago.config import RequestOptions
+
+        return _get_sdk().payment().search(
+            {"external_reference": external_reference, "sort": "date_created", "criteria": "desc"},
+            RequestOptions(connection_timeout=10.0, max_retries=1),
+        )
+
+    try:
+        response = await asyncio.to_thread(_sync_search)
+    except Exception as exc:
+        raise RuntimeError(f"No pude buscar pagos en MP: {exc}") from exc
+    if response.get("status") != 200:
+        raise RuntimeError(f"MP devolvió error al buscar pagos: status={response.get('status')}")
+    return [_to_payment_info(p) for p in response["response"].get("results", [])]

@@ -8,10 +8,11 @@ archivo, línea y el número de la regla, porque los registros de un repo públi
 
 Sale con 1 si encuentra algo, con 2 si no hay lista o no revisó ningún archivo (no se aprueba por no mirar).
 
-`--solo-dependencias <base>` es el modo de los PR de Dependabot: GitHub no les pasa los secretos de Actions (y no
-debe: el paquete nuevo corre durante la instalación). Sin lista no se puede buscar términos, así que se comprueba
-lo que sí se puede: que el PR sólo toque manifiestos y candados de dependencias, versiones de acciones o imágenes.
-Cualquier otro archivo hace fallar el check; el árbol completo se vuelve a medir con la lista al fusionar en main.
+`--solo-dependencias <base>` es el modo de los PR de Dependabot: GitHub no les pasa los secretos
+de Actions (y no debe: el paquete nuevo corre durante la instalación). Sin lista no se pueden
+buscar términos, así que se comprueba lo que sí se puede: que el PR sólo toque manifiestos y
+candados de dependencias, versiones de acciones o imágenes. Cualquier otro archivo hace fallar
+el check; el árbol completo se vuelve a medir con la lista al fusionar en main.
 """
 from __future__ import annotations
 
@@ -39,7 +40,8 @@ def archivos() -> list[str]:
 
 # Lo único que un PR de dependencias puede tocar.
 DEPENDENCIAS = re.compile(
-    r'(^|/)(requirements[^/]*\.(txt|in)|constraints[^/]*\.txt|pyproject\.toml|poetry\.lock|uv\.lock|Pipfile(\.lock)?'
+    r'(^|/)(requirements[^/]*\.(txt|in)|constraints[^/]*\.txt|pyproject\.toml'
+    r'|poetry\.lock|uv\.lock|Pipfile(\.lock)?'
     r'|package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock'
     r'|Dockerfile[^/]*|docker-compose[^/]*\.ya?ml|go\.(mod|sum)|Cargo\.(toml|lock)|[^/]+\.csproj)$'
     r'|^\.github/workflows/[^/]+\.ya?ml$')

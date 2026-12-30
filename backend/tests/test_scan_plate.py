@@ -444,8 +444,8 @@ def test_payment_status_returns_report_status(client, db_factory) -> None:
     ext_ref, report_id, payment_id = asyncio.run(_seed())
 
     # MOD-005: el endpoint requiere ?token=X. Recomputamos con el helper.
-    from app.api.payments import _make_polling_token
-    token = _make_polling_token(payment_id, ext_ref)
+    from app.api.payments import make_polling_token
+    token = make_polling_token(payment_id, ext_ref)
 
     res = client.get(f"/api/payments/{ext_ref}?token={token}")
     assert res.status_code == 200

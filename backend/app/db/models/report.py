@@ -84,17 +84,26 @@ class ReportRecord(Base, TimestampMixin):
         DateTime(timezone=True), nullable=False
     )
 
-    # Vinculación con Payment cuando el reporte fue pagado
+    # Vinculación con Payment cuando el reporte fue pagado. Un pago tiene a lo más UN reporte
+    # (`uq_reports_payment_id`): dos entregas simultáneas del webhook de MP no pueden duplicarlo.
     payment_id: Mapped[str | None] = mapped_column(
         String(36),
         ForeignKey("payments.id", ondelete="SET NULL"),
         nullable=True,
     )
 
+    # Versión del modelo de reglas que produjo `score` / `report_json` (huella del código de los
+    # analizadores + modelo de visión, `app/analyzers/rules_version.py`). La caché de 24 h sólo reusa
+    # reportes de la MISMA versión; un reporte entregado conserva la suya aunque las reglas cambien.
+    # NULL = reporte anterior a la columna (nunca se reusa como caché).
+    rules_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
+
     __table_args__ = (
         Index("ix_reports_listing_hash_expires", "listing_hash", "expires_at"),
         Index("ix_reports_user_created", "user_id", "created_at"),
         Index("ix_reports_status", "status"),
+        # Único sin filtro: PostgreSQL y SQLite tratan los NULL como distintos (previews sin pago).
+        Index("uq_reports_payment_id", "payment_id", unique=True),
     )
 
     def __repr__(self) -> str:

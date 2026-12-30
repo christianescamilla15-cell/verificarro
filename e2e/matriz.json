@@ -1,0 +1,97 @@
+{
+  "descripcion": "Escenarios dorados por rol: pantalla × función, en modo LECTURA contra el stack local (front de `vite preview` + API FastAPI con una base SQLite migrada y sembrada por e2e/sembrar.py). Los servicios externos (Claude, sidecar de REPUVE) apuntan a un doble que registra cada llamada: en lectura debe recibir CERO. Los valores esperados salen del oráculo backend/tests/golden/score_golden.json (campo «oraculo»), no de correr el código.",
+  "modo": "lectura",
+  "roles": {
+    "anonimo": "sin sesión",
+    "comprador": "sesión de comprador@example.com (planes de un solo reporte)",
+    "lotero": "sesión de lotero@example.com con plan Dealer pagado hace 5 días",
+    "comprador_tras_pago": "sin sesión, con el token de sondeo que el checkout deja en localStorage"
+  },
+  "escenarios": [
+    {
+      "id": "E01", "rol": "anonimo", "pantalla": "Inicio", "funcion": "propuesta y escáner de placa",
+      "ruta": "/",
+      "esperado": {"titulo": "Checa tu auto antes de soltar el cash", "textos": ["Desbloquea el reporte completo desde $49 MXN"]},
+      "oraculo": "precio del plan básico (regla P3): 49"
+    },
+    {
+      "id": "E02", "rol": "anonimo", "pantalla": "Precios", "funcion": "precio de los dos planes",
+      "ruta": "/precios",
+      "esperado": {"precios": ["$49", "$99"], "ausentes": ["$199", "$1,499"]},
+      "oraculo": "regla P3: básico 49, premium 99 (Settings y render.yaml); planes mensuales fuera de venta"
+    },
+    {
+      "id": "E03", "rol": "anonimo", "pantalla": "Tablero", "funcion": "protegido sin sesión",
+      "ruta": "/dashboard",
+      "esperado": {"url_final": "/login", "titulo": "Iniciar sesión"},
+      "oraculo": "el tablero exige sesión (P4/P5)"
+    },
+    {
+      "id": "E04", "rol": "comprador", "pantalla": "Tablero", "funcion": "resumen de mis reportes",
+      "ruta": "/dashboard",
+      "esperado": {"tarjetas": {"Reportes totales": "4", "Últimos 30 días": "4", "Score promedio": "59", "Reportes en rojo": "2"},
+                   "textos": ["Has gastado $98 MXN"]},
+      "oraculo": "G01 100 verde, G06 50 rojo, G24 47 amarillo, G05 39 rojo → rojos 2, promedio (100+50+47+39)/4 = 59; dos pagos básicos pagados = 98"
+    },
+    {
+      "id": "E05", "rol": "comprador", "pantalla": "Tablero", "funcion": "lista de reportes (multiconjunto)",
+      "ruta": "/dashboard",
+      "esperado": {"filas": [["HSA001A", "100", "green"], ["JHS123A", "50", "red"], ["RKA001A", "47", "yellow"], ["PFA001A", "39", "red"]]},
+      "oraculo": "placa sembrada + score y riesgo de score_golden.json; se compara como multiconjunto (el orden no importa)"
+    },
+    {
+      "id": "E06", "rol": "comprador", "pantalla": "Tablero", "funcion": "sin plan mensual",
+      "ruta": "/dashboard",
+      "esperado": {"tarjetas": {"Reportes totales": "4"}, "ausentes": ["reportes este periodo", "Renovar plan"]},
+      "oraculo": "los planes básicos no son suscripción"
+    },
+    {
+      "id": "E07", "rol": "lotero", "pantalla": "Tablero", "funcion": "plan Dealer activo y su consumo",
+      "ruta": "/dashboard",
+      "esperado": {"textos": ["Dealer / Lotero", "Renueva", "1 / 500 reportes"], "tarjetas": {"Reportes totales": "1", "Reportes en rojo": "0"}},
+      "oraculo": "dealer: tope 500 al mes; un reporte G01 (verde) en el periodo"
+    },
+    {
+      "id": "E08", "rol": "comprador_tras_pago", "pantalla": "Pago exitoso", "funcion": "reporte desbloqueado",
+      "ruta": "/checkout/success?external_reference=e2e-pagado",
+      "esperado": {"puntaje": "47", "riesgo": "PRECAUCIÓN", "textos": ["Hallazgos principales"]},
+      "oraculo": "G24 estafa clásica sin robo: 100 - 53 = 47, amarillo (PRECAUCIÓN)"
+    },
+    {
+      "id": "E09", "rol": "comprador_tras_pago", "pantalla": "Pago exitoso", "funcion": "pago aún sin acreditar",
+      "ruta": "/checkout/success?external_reference=e2e-pendiente",
+      "esperado": {"titulo": "Confirmando pago"},
+      "oraculo": "pago en pending: el front sondea y no muestra reporte"
+    },
+    {
+      "id": "E10", "rol": "anonimo", "pantalla": "Pago exitoso", "funcion": "sin token de sondeo",
+      "ruta": "/checkout/success?external_reference=e2e-pagado",
+      "esperado": {"textos": ["No encontramos tu sesión de pago"], "ausentes": ["PRECAUCIÓN"]},
+      "oraculo": "regla P4: sin el token de ESE pago no se entrega el reporte"
+    },
+    {
+      "id": "E11", "rol": "anonimo", "pantalla": "Pago fallido", "funcion": "mensaje de pago rechazado",
+      "ruta": "/checkout/failure",
+      "esperado": {"titulo": "El pago no se completó"},
+      "oraculo": "pantalla de regreso de Mercado Pago (failure)"
+    },
+    {
+      "id": "E12", "rol": "anonimo", "pantalla": "Pago pendiente", "funcion": "mensaje de pago pendiente (OXXO/SPEI)",
+      "ruta": "/checkout/pending",
+      "esperado": {"titulo": "Pago pendiente"},
+      "oraculo": "pantalla de regreso de Mercado Pago (pending)"
+    },
+    {
+      "id": "E13", "rol": "anonimo", "pantalla": "Aviso de privacidad", "funcion": "derechos ARCO visibles",
+      "ruta": "/privacidad",
+      "esperado": {"titulo": "Aviso de Privacidad", "textos": ["7. Derechos ARCO"]},
+      "oraculo": "LFPDPPP: el aviso enumera los derechos ARCO"
+    },
+    {
+      "id": "E14", "rol": "anonimo", "pantalla": "Términos", "funcion": "tarifas publicadas",
+      "ruta": "/terminos",
+      "esperado": {"titulo": "Términos y Condiciones", "textos": ["$49 MXN por reporte", "$99 MXN por reporte"], "ausentes": ["$1,499"]},
+      "oraculo": "regla P3: pago único por reporte; planes mensuales fuera de venta"
+    }
+  ]
+}

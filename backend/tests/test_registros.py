@@ -43,11 +43,12 @@ def _request() -> AnalyzeRequest:
     )
 
 
-async def _run_with_sat(sat_status: str | None):
+async def _run_with_sat(sat_status: str | None, leido_de: str | None = "qr"):
     invoice = InvoiceData(
         invoice_number="6F9619FF-8B86-D011-B42D-00C04FC964FF",
         folio_fiscal_uuid="6F9619FF-8B86-D011-B42D-00C04FC964FF",
         sat_status=sat_status,
+        leido_de=leido_de,
     )
     with patch(f"{_ORQ}.resolve_repuve", new=AsyncMock(
         return_value=RepuveResult(queried=True, is_stolen=False, has_legal_status=True),
@@ -62,7 +63,7 @@ async def _run_with_sat(sat_status: str | None):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("sat_status", ["cancelado", "no_encontrado"])
+@pytest.mark.parametrize("sat_status", ["cancelado", "no_coincide", "no_encontrado"])
 async def test_sat_cancelled_or_missing_invoice_is_high_flag(sat_status: str) -> None:
     report = await _run_with_sat(sat_status)
     graves = [f for f in report.description_findings if f.severity == "high"]
@@ -71,6 +72,16 @@ async def test_sat_cancelled_or_missing_invoice_is_high_flag(sat_status: str) ->
     # Una bandera grave en descripción castiga 10 puntos.
     limpio = await _run_with_sat("vigente")
     assert report.score == limpio.score - 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("leido_de", ["foto", None])
+@pytest.mark.parametrize("sat_status", ["no_coincide", "no_encontrado"])
+async def test_sat_con_datos_dudosos_avisa_sin_acusar(sat_status: str, leido_de: str | None) -> None:
+    """Leído de una foto o escrito a mano, puede ser un carácter mal: bandera media y pedir el QR."""
+    report = await _run_with_sat(sat_status, leido_de)
+    bandera, = [f for f in report.description_findings if "SAT" in f.excerpt]
+    assert bandera.severity == "medium" and "QR" in bandera.excerpt
 
 
 @pytest.mark.asyncio

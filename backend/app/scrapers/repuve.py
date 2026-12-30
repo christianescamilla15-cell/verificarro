@@ -42,6 +42,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from app.analyzers import vin_decoder
+from app.analyzers.plates import is_valid_plate, normalize_plate
 from app.config import get_settings
 from app.models.report import RepuveResult
 from app.scrapers.stealth import apply_stealth
@@ -126,7 +128,7 @@ async def query(plate: str | None = None, vin: str | None = None) -> RepuveResul
         )
     if vin_norm and not _is_valid_vin(vin_norm):
         return RepuveResult(
-            queried=False, vin=vin, error="NIV inválido (debe tener 17 caracteres)"
+            queried=False, vin=vin, error="NIV inválido (17 caracteres, sin I, O ni Q)"
         )
 
     settings = get_settings()
@@ -1431,7 +1433,7 @@ def _build_proxy_config(settings) -> dict | None:
 
 
 def _normalize_plate(plate: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", plate.upper())
+    return normalize_plate(plate)
 
 
 def _normalize_vin(vin: str) -> str:
@@ -1439,12 +1441,13 @@ def _normalize_vin(vin: str) -> str:
 
 
 def _is_valid_plate(plate: str) -> bool:
-    return bool(plate) and 5 <= len(plate) <= 7 and plate.isalnum()
+    return is_valid_plate(plate)
 
 
 def _is_valid_vin(vin: str) -> bool:
-    # NIV de 17 caracteres alfanuméricos sin I, O, Q (estándar ISO 3779).
-    return bool(vin) and len(vin) == 17 and vin.isalnum()
+    # NIV de 17 caracteres sin I, O ni Q (ISO 3779; 49 CFR 565.15(c), Tabla III). Antes sólo se contaban los
+    # 17 caracteres y un NIV con «O» (típico de una lectura con cero confundido) se consultaba en REPUVE.
+    return bool(vin) and vin_decoder.decode(vin).valid_format
 
 
 # ---------------------------------------------------------------------------

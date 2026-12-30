@@ -1,0 +1,24 @@
+# Comprueba el sitio real después de publicar: que Render ya sirva este commit, que la base y el SAT contesten y que el
+# front cargue. Sólo lee; no crea pagos.
+name: publicado
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publicado
+  cancel-in-progress: true
+
+jobs:
+  humo:
+    name: sitio real
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: HUMO_COMMIT="${GITHUB_SHA::7}" herramientas/humo.sh https://verificarro-api.onrender.com https://verificarro.mx

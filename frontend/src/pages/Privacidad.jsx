@@ -15,7 +15,7 @@ export default function Privacidad() {
       <Link to="/" className="back-link">← Volver al inicio</Link>
       <article>
         <h1>Aviso de Privacidad</h1>
-        <p className="muted small">Última actualización: 2 de mayo de 2026</p>
+        <p className="muted small">Última actualización: 30 de diciembre de 2026</p>
 
         <section>
           <h2>1. Identidad del responsable</h2>
@@ -55,6 +55,7 @@ export default function Privacidad() {
               <strong>Datos del CFDI</strong> (si subes factura): folio
               fiscal UUID, RFC del emisor y del receptor, fecha y
               total. Datos del titular ANTERIOR del vehículo, no tuyos.
+              Se los mandamos al SAT para saber si la factura es real.
             </li>
             <li>
               <strong>Datos de pago</strong>: procesados por Mercado
@@ -66,6 +67,18 @@ export default function Privacidad() {
               <strong>Datos técnicos</strong>: dirección IP, user-agent
               del navegador, timestamps. Usados para rate limiting y
               seguridad. Anonimizados después de 30 días.
+            </li>
+            <li>
+              <strong>Pasos de tu visita</strong>: qué pantallas abriste,
+              si empezaste un escaneo, si iniciaste o completaste un pago,
+              si algo falló, y de qué sitio llegaste (sólo el nombre del
+              sitio). Van con un número al azar, no con tu nombre, correo,
+              placa, VIN ni el anuncio. Detalle en la sección 8.
+            </li>
+            <li>
+              <strong>Tu opinión</strong> (opcional): la calificación y el
+              comentario que nos escribas, y tu correo sólo si lo pones
+              para que te contestemos.
             </li>
           </ul>
         </section>
@@ -86,6 +99,11 @@ export default function Privacidad() {
             <li>
               <strong>Primaria</strong>: dar soporte si abres ticket
               por WhatsApp o email.
+            </li>
+            <li>
+              <strong>Secundaria</strong>: medir en qué paso se detiene la
+              gente y leer sus opiniones, para corregir el Servicio. Puedes
+              oponerte sin dejar de usarlo (sección 8).
             </li>
             <li>
               <strong>Secundaria</strong>: notificarte sobre
@@ -247,7 +265,7 @@ export default function Privacidad() {
           </p>
           <ul>
             <li>
-              <strong>verificarro_jwt</strong> (sessionStorage): tu token
+              <strong>verificarro_jwt</strong> (localStorage): tu token
               de sesión cuando inicias con magic link.
             </li>
             <li>
@@ -255,17 +273,30 @@ export default function Privacidad() {
               preferencia de tema dark/light.
             </li>
             <li>
-              <strong>verificarro_polling_*</strong> (localStorage,
-              temporal): para validar el estado de tu pago tras
-              regresar de Mercado Pago. Se elimina cuando el reporte
-              está listo.
+              <strong>verificarro_polling_*</strong> (localStorage): la
+              llave de tu pago. Con ella ves tu reporte al regresar de
+              Mercado Pago, lo vuelves a abrir y descargas el PDF en ese
+              mismo navegador. Se borra cuando limpias los datos del sitio.
+            </li>
+            <li>
+              <strong>verificarro_visita</strong> y{' '}
+              <strong>verificarro_origen</strong> (sessionStorage): un
+              número al azar y el sitio del que llegaste, para medir los
+              pasos de tu visita. Desaparecen al cerrar la pestaña. Si
+              pagas, ese número acompaña al pago para saber qué visitas
+              terminan en compra.
             </li>
           </ul>
           <p>
             <strong>NO usamos</strong> cookies de tracking de terceros
-            (Google Analytics, Facebook Pixel, etc.). Si activamos
-            analytics propios (Vercel), son privacy-preserving y NO
-            recolectan PII.
+            (Google Analytics, Facebook Pixel, etc.). La medición de pasos
+            es nuestra y no usa cookies; también usamos las estadísticas
+            de Vercel, que cuentan páginas vistas sin identificarte.
+          </p>
+          <p>
+            <strong>Cómo oponerte</strong>: activa «No rastrear» o el
+            Control Global de Privacidad en tu navegador y no mediremos
+            los pasos de tu visita. El Servicio funciona igual.
           </p>
         </section>
 
@@ -288,8 +319,8 @@ export default function Privacidad() {
             publican aquí sin notificación previa.
           </p>
           <p>
-            Esta es la versión <strong>1.0</strong> del Aviso, vigente
-            desde el 2 de mayo de 2026.
+            Esta es la versión <strong>1.1</strong> del Aviso, vigente
+            desde el 30 de diciembre de 2026.
           </p>
         </section>
 

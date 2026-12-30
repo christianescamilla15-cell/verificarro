@@ -1,14 +1,16 @@
+from unittest.mock import AsyncMock, patch
+
 from fastapi.testclient import TestClient
 
 from app.main import app
 
 
-def test_analyze_with_manual_listing_clean() -> None:
+def test_analyze_with_manual_listing_clean(clave_operador) -> None:
     """Manual listing limpio (descripción honesta, sin red flags) debe
     cerrar en green con score alto. El test stub original asumía un
     score placeholder fijo de 50; con el scoring real (D7) el score
     sale del análisis combinado."""
-    client = TestClient(app)
+    client = TestClient(app, headers=clave_operador)
     payload = {
         "source": "facebook",
         "manual_listing": {
@@ -34,36 +36,29 @@ def test_analyze_with_manual_listing_clean() -> None:
     assert len(body["questions_for_seller"]) >= 3
 
 
-def test_analyze_rejects_empty_input() -> None:
-    client = TestClient(app)
+def test_analyze_rejects_empty_input(clave_operador) -> None:
+    client = TestClient(app, headers=clave_operador)
     res = client.post("/api/analyze", json={})
     assert res.status_code == 400
 
 
-def test_analyze_pdf_endpoint_returns_pdf() -> None:
-    """`POST /api/analyze/pdf` regresa Content-Type application/pdf
-    con bytes válidos del PDF (header `%PDF-`)."""
+def test_analyze_no_existe_sin_clave_configurada() -> None:
+    """El análisis completo es lo que se vende: por omisión la ruta está cerrada, traiga lo que traiga el visitante."""
     client = TestClient(app)
-    # Construimos un Report mínimo con todos los campos requeridos.
-    report_payload = {
-        "score": 85,
-        "risk_level": "green",
-        "summary": "Reporte de prueba",
-        "listing": {
-            "source": "mercadolibre",
-            "title": "Honda Civic 2018",
-            "price_mxn": 230000,
-            "year": 2018,
-            "make": "Honda",
-            "model": "Civic",
-            "kilometers": 80000,
-            "location": "CDMX",
-        },
-        "repuve": {"queried": False},
-        "price": {"comparables_count": 0},
-    }
-    res = client.post("/api/analyze/pdf", json=report_payload)
-    assert res.status_code == 200
-    assert res.headers["content-type"] == "application/pdf"
-    assert res.content.startswith(b"%PDF-")
-    assert "attachment" in res.headers.get("content-disposition", "")
+    for headers in ({}, {"X-Operator-Key": ""}, {"X-Operator-Key": "adivinanza"}):
+        with patch("app.api.analyze.run_pipeline", new=AsyncMock()) as pipeline:
+            res = client.post("/api/analyze", json={"source": "facebook"}, headers=headers)
+        assert res.status_code == 404
+        pipeline.assert_not_called()
+
+
+def test_analyze_rechaza_una_clave_equivocada(clave_operador) -> None:
+    client = TestClient(app)
+    with patch("app.api.analyze.run_pipeline", new=AsyncMock()) as pipeline:
+        for clave in ("", clave_operador["X-Operator-Key"][:-1], clave_operador["X-Operator-Key"] + "x"):
+            assert client.post("/api/analyze", json={}, headers={"X-Operator-Key": clave}).status_code == 404
+    pipeline.assert_not_called()
+
+
+def test_analyze_no_se_anuncia_en_el_esquema_publico() -> None:
+    assert "/api/analyze" not in app.openapi()["paths"]

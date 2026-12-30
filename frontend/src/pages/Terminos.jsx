@@ -167,8 +167,8 @@ export default function Terminos() {
           </p>
           <p>
             <strong>Suscripciones (Búsqueda/Dealer)</strong>: puedes
-            cancelar en cualquier momento desde tu Dashboard o
-            contactándonos. La cancelación toma efecto al final del
+            cancelar en cualquier momento escribiéndonos a
+            hola@verificarro.mx. La cancelación toma efecto al final del
             ciclo mensual ya pagado — sigues teniendo acceso hasta
             entonces. NO hay reembolso prorrateado.
           </p>

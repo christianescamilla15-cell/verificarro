@@ -70,44 +70,9 @@ def test_clean_with_minor_low_findings_still_green() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Cases that land yellow (40-69)
-
-
-def test_overpriced_with_few_findings_yellow() -> None:
-    rep = _base_report(
-        price=PriceEstimate(
-            fair_price_mxn=180_000, range_low_mxn=160_000, range_high_mxn=200_000,
-            delta_pct=33.0, comparables_count=10, sources=["mercadolibre"],
-        ),
-        description_findings=[
-            DescriptionFinding(flag="urgency", severity="medium", excerpt="urge..."),
-            DescriptionFinding(flag="urgency", severity="low", excerpt="cuanto antes"),
-        ],
-        photo_findings=[
-            PhotoFinding(photo_index=0, issue="paint_mismatch", severity="medium", note="x"),
-        ],
-    )
-    score, risk, _ = compute_score(rep)
-    # 100 - 10 (price) - 3 (medium desc) - 1 (low desc) - 3 (medium photo) = 83 → green
-    # Voy a hacer escenario más fuerte para yellow
-    assert risk in {RiskLevel.GREEN, RiskLevel.YELLOW}
-    assert score < 100
-
-
-def test_multiple_high_findings_lands_yellow() -> None:
-    rep = _base_report(
-        description_findings=[
-            DescriptionFinding(flag="urgency", severity="high", excerpt="urge"),
-            DescriptionFinding(flag="seller_abroad", severity="high", excerpt="extranjero"),
-        ],
-        seller_findings=[
-            SellerFinding(flag="new_account", severity="medium", note="60 días"),
-        ],
-    )
-    # Penalty: 2 high desc capped... 2*10=20 → photo+desc cap is 30 each, ok 20
-    # + seller medium 5 = 25 total → 75 → green (cerca del borde)
-    score, risk, _ = compute_score(rep)
-    assert score >= 60
+# Casos amarillos y fronteras: tests/golden/score_golden.json (G03-G05, G14, G17, G24), comparados señal por
+# señal en test_paridad_golden.py. Aquí había dos pruebas que aceptaban «verde o amarillo» y «≥ 60» con
+# comentarios que reconocían no saber el resultado; el oráculo fija el valor exacto.
 
 
 # ---------------------------------------------------------------------------
@@ -143,7 +108,7 @@ def test_stolen_plus_findings_lands_red() -> None:
     )
     # 100 - 50 (stolen) - 20 (2 high desc) - 15 (high seller) = 15 → red
     score, risk, _ = compute_score(rep)
-    assert score < _GREEN_PARTITION()
+    assert score == 15
     assert risk == RiskLevel.RED
 
 
@@ -270,15 +235,6 @@ def test_populate_summary_includes_recommendation() -> None:
     populate(rep)
     assert "Recomendación" in rep.summary
     assert "walk away" in rep.summary or "verificación profesional" in rep.summary
-
-
-# ---------------------------------------------------------------------------
-# Helpers
-
-
-def _GREEN_PARTITION() -> int:
-    """Constante local; coincide con `_GREEN_MIN` del módulo."""
-    return 70
 
 
 # ---------------------------------------------------------------------------

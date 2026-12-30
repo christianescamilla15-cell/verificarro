@@ -8,21 +8,35 @@ pagos aceptaría firmas sin verificar). Fuera de producción no exige nada.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from app.config import _JWT_SECRET_PLACEHOLDER, Settings
 
+# Producción tal como la declara render.yaml (los valores literales del Blueprint) más secretos de prueba en
+# lugar de los que se cargan en el panel. Así la prueba falla si el Blueprint trae un valor que Settings
+# rechazaría al arrancar.
+_RENDER = yaml.safe_load((Path(__file__).resolve().parents[2] / "render.yaml").read_text(encoding="utf-8"))
+_BLUEPRINT = {
+    v["key"]: str(v["value"])
+    for v in next(s for s in _RENDER["services"] if s["name"] == "verificarro-api")["envVars"]
+    if "value" in v
+}
 _OK = {
-    "ENV": "production",
+    **_BLUEPRINT,
+    "DATABASE_URL": "postgresql://verificarro@db.interna:5432/verificarro",
     "JWT_SECRET": "x" * 64,
     "FERNET_KEY": "clave-fernet-de-prueba",
     "MP_WEBHOOK_SECRET": "secreto-webhook-de-prueba",
+    "MP_ACCESS_TOKEN": "APP_USR-credencial-de-produccion-ficticia",
 }
 
 
 def _settings(monkeypatch, **cambios: str) -> Settings:
-    for clave in ("ENV", "JWT_SECRET", "FERNET_KEY", "MP_WEBHOOK_SECRET"):
+    for clave in {**_OK, **cambios}:
         monkeypatch.delenv(clave, raising=False)
     for clave, valor in {**_OK, **cambios}.items():
         monkeypatch.setenv(clave, valor)
@@ -30,7 +44,25 @@ def _settings(monkeypatch, **cambios: str) -> Settings:
 
 
 def test_production_with_real_secrets_boots(monkeypatch) -> None:
+    assert _BLUEPRINT["ENV"] == "production"
     assert _settings(monkeypatch).is_production is True
+
+
+@pytest.mark.parametrize(
+    ("clave", "valor"),
+    [
+        ("CORS_ORIGINS", "https://verificarro.mx,http://localhost:5173"),   # se coló el origen de desarrollo
+        ("CORS_ORIGINS", "https://*.vercel.app"),                            # comodín: cualquier preview
+        ("MAGIC_LINK_BASE_URL", "http://localhost:5173/auth/verify"),         # el correo mandaría a localhost
+        ("MP_SUCCESS_URL", "http://verificarro.mx/checkout/success"),         # sin TLS
+        ("DATABASE_URL", "sqlite+aiosqlite:///./verificarro.db"),
+        ("MP_ACCESS_TOKEN", "TEST-1234"),                                     # credencial de prueba de MP
+    ],
+)
+def test_production_rejects_development_destinations(monkeypatch, clave: str, valor: str) -> None:
+    """Configuración por ambiente: un valor de desarrollo en producción aborta el arranque."""
+    with pytest.raises(ValidationError, match=clave):
+        _settings(monkeypatch, **{clave: valor})
 
 
 @pytest.mark.parametrize(
