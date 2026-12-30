@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -261,7 +262,9 @@ async def test_consultar_un_pago_pendiente_pregunta_a_mp_con_freno_de_20_s(base,
 
 
 @pytest.mark.asyncio
-async def test_sin_credenciales_de_mp_no_pregunta(base) -> None:
+async def test_sin_credenciales_de_mp_no_pregunta(base, monkeypatch) -> None:
+    # Explícito: el CI sí define MP_ACCESS_TOKEN y la prueba dependía de que no existiera.
+    monkeypatch.setattr(payment_sync, "get_settings", lambda: SimpleNamespace(mp_access_token=""))
     pid = await _pago(base, "sin-token")
     assert payment_sync.reconcile_while_buyer_waits(pid, "sin-token") is False
 

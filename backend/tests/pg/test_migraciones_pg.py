@@ -20,9 +20,8 @@ from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
-import app.db.models  # noqa: F401  (registra todas las tablas en la metadata)
 from app.db.base import Base
-from app.db.models import Payment
+from app.db.models import Payment  # importar el paquete registra todas las tablas en la metadata
 
 from .conftest import BASE_MIGRACIONES, entorno_alembic, recrear_y_migrar
 

@@ -419,14 +419,14 @@ async def webhook(
 
     if topic != "payment" or not mp_id:
         # Otros topics (merchant_order, etc.) los ignoramos por ahora.
-        logger.info("Webhook MP ignorado: topic=%s id=%s", topic, mp_id)
+        logger.info("Webhook MP ignorado: topic=%s id=%s", _log_safe(topic), _log_safe(mp_id))
         return {"ok": True, "ignored": "non-payment-topic"}
 
     try:
         info = await get_payment_info(str(mp_id))
     except RuntimeError as exc:
         # Contestar 200 aquí perdía el pago: MP daba el aviso por entregado y nadie volvía a preguntar.
-        logger.warning("No pude consultar payment %s: %s — se pide reintento", mp_id, exc)
+        logger.warning("No pude consultar payment %s: %s — se pide reintento", _log_safe(mp_id), exc)
         raise _retry_later() from exc
 
     aplicado = await apply_payment_info(session, info, via="aviso")
@@ -474,7 +474,7 @@ async def _handle_preapproval_webhook(
         info = await get_preapproval_info(preapproval_id)
     except RuntimeError as exc:
         logger.warning(
-            "No pude consultar preapproval %s: %s — se pide reintento", preapproval_id, exc,
+            "No pude consultar preapproval %s: %s — se pide reintento", _log_safe(preapproval_id), exc,
         )
         raise _retry_later() from exc
 
@@ -614,6 +614,11 @@ async def payment_status(
 
 # ---------------------------------------------------------------------------
 # Helpers
+
+
+def _log_safe(value: object) -> str:
+    """Texto que llega de fuera, en un solo renglón y corto: así nadie puede inventar renglones en la bitácora."""
+    return str(value).replace("\r", " ").replace("\n", " ")[:80]
 
 
 def make_polling_token(payment_id: str, external_reference: str) -> str:

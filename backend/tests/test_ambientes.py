@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import importlib.util
+import re
 from pathlib import Path
 
 import pytest
@@ -30,8 +31,8 @@ def test_lista_los_tres_ambientes_con_api_cors_sentry_y_correo(inventario) -> No
     for ambiente in ("local", "produccion"):
         assert {"api (front)", "cors", "sentry", "correo (SMTP)", "enlace del correo"} <= set(inventario[ambiente])
     assert inventario["produccion"]["ENV"] == "production"
-    assert "localhost:3009" in inventario["local"]["api (front)"]
-    assert "onrender.com" in inventario["produccion"]["api (front)"]
+    assert "http://localhost:3009" in inventario["local"]["api (front)"].split()
+    assert "https://verificarro-api.onrender.com" in re.split(r"[\s(),']+", inventario["produccion"]["api (front)"])
 
 
 def test_el_repo_no_tiene_cruces_entre_ambientes(inventario) -> None:

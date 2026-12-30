@@ -47,7 +47,7 @@ def _esperar(url: str, contiene: str, proceso: subprocess.Popen, segundos: int =
             if contiene in httpx.get(url, timeout=2).text:
                 return
         except httpx.HTTPError:
-            pass
+            pass  # todavía no levanta: se vuelve a preguntar
         time.sleep(0.3)
     raise RuntimeError(f"{url} no respondió en {segundos} s")
 
