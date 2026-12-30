@@ -45,8 +45,11 @@ export default function Landing() {
         </h1>
         <p className="tagline">
           Escanea la placa y recibe un preview gratis con score de riesgo
-          y consulta REPUVE. ¿Tienes la factura? Escanea su QR y en el reporte
-          completo, desde $49 MXN, te decimos si el SAT la reconoce.
+          y consulta REPUVE. Desbloquea el reporte completo desde $49 MXN.
+        </p>
+        <p className="subtag">
+          <strong>¿Tienes la factura?</strong> Escanea su código QR y en el
+          reporte te decimos qué contesta el SAT.
         </p>
         <p className="subtag">
           Análisis con IA del anuncio, precio justo del mercado y la única

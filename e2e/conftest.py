@@ -21,7 +21,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from playwright.sync_api import Browser, sync_playwright
+from playwright.sync_api import Browser, Playwright, sync_playwright
 
 RAIZ = Path(__file__).resolve().parents[1]
 E2E = Path(__file__).resolve().parent
@@ -101,7 +101,7 @@ def stack(tmp_path_factory) -> Iterator[dict]:
             _esperar(front_url, "<div id=\"root\">", front)
             # La API responde a través del proxy del front (lo que usará el navegador).
             _esperar(f"{front_url}/api/config", "{", front)
-            yield {"front": front_url, "estado": estado, "doble": doble, "logs": tmp}
+            yield {"front": front_url, "estado": estado, "doble": doble, "logs": tmp, "env": env}
         finally:
             for proceso in (front, api):
                 proceso.terminate()
@@ -112,8 +112,14 @@ def stack(tmp_path_factory) -> Iterator[dict]:
 
 
 @pytest.fixture(scope="session")
-def navegador() -> Iterator[Browser]:
+def motor() -> Iterator[Playwright]:
+    """Uno solo por corrida: Playwright no admite dos a la vez en el mismo proceso."""
     with sync_playwright() as p:
-        browser = p.chromium.launch()
-        yield browser
-        browser.close()
+        yield p
+
+
+@pytest.fixture(scope="session")
+def navegador(motor: Playwright) -> Iterator[Browser]:
+    browser = motor.chromium.launch()
+    yield browser
+    browser.close()
