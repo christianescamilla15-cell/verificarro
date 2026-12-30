@@ -250,7 +250,7 @@ sola palabra:
 
 - "plate" si ves una placa vehicular (rectángulo metálico con caracteres)
 - "vin" si ves el NIV/VIN del auto (sticker con 17 caracteres)
-- "invoice" si ves una factura del auto (papel con SAT/CFDI/RFC)
+- "invoice" si ves una factura del auto (papel con SAT/CFDI/RFC) o un código QR
 - "none" si la foto NO muestra ninguno de los 3 anteriores
 - "unclear" si está demasiado borroso/oscuro para decidir
 

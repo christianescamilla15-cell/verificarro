@@ -342,15 +342,16 @@ def _invoice_block(report: Report, styles: dict) -> list:
     # SAT verify status (Fase C)
     if inv.sat_status:
         sat_text = {
-            "vigente": "✓ Vigente — confirmada por SAT",
-            "cancelado": "🚨 CANCELADA por el SAT",
-            "no_encontrado": "🚨 NO EXISTE en SAT (factura falsa)",
+            "vigente": "Vigente: el SAT la tiene con estos datos",
+            "cancelado": "CANCELADA: no respalda la venta",
+            "no_coincide": "NO COINCIDE: el folio existe con otro RFC u otro total",
+            "no_encontrado": "NO ENCONTRADA: el SAT no tiene ese folio",
         }.get(inv.sat_status, inv.sat_status)
         rows.append(["Estado SAT", _safe(sat_text)])
         if inv.sat_checked_at:
             rows.append(["SAT verificado", inv.sat_checked_at.strftime("%Y-%m-%d %H:%M UTC")])
     else:
-        rows.append(["Estado SAT", "Pendiente verificar (faltan datos para consulta)"])
+        rows.append(["Estado SAT", "Sin revisar: hacen falta folio, los dos RFC y el total, o el SAT no contestó"])
 
     out = [
         Paragraph("Factura del auto (CFDI)", styles["section"]),

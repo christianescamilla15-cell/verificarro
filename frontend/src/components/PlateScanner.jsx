@@ -4,6 +4,7 @@ import {
   AlertTriangle, ArrowLeft, RefreshCcw, Send, FileText, CheckCircle2,
 } from 'lucide-react'
 import { api } from '../lib/api.js'
+import { pesos } from '../lib/pesos.js'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 import { analyzeFrame, extractLuma } from '../lib/frameAnalyzer.js'
 import { registrar } from '../lib/seguimiento.js'
@@ -40,6 +41,8 @@ const FRAME_POLL_INTERVAL_MS = 100          // 10fps de análisis
 const ANALYZE_W = 320                       // downscale para perf/batería
 const ANALYZE_H = 240
 
+const seRevisaEnElSat = (f) => Boolean(f?.folio_fiscal_uuid && f.rfc_emisor && f.rfc_receptor && f.total)
+
 export default function PlateScanner({ onResult, onClose }) {
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
@@ -75,6 +78,9 @@ export default function PlateScanner({ onResult, onClose }) {
   // Smart scanner: cuando detecta factura, almacenamos los datos
   // extraídos y mostramos un panel especial pidiendo placa/VIN.
   const [invoiceData, setInvoiceData] = useState(null)
+
+  // La factura ya leída viaja con la placa o el NIV: así llega al reporte y se revisa en el SAT.
+  const conFactura = (cuerpo) => (invoiceData ? { ...cuerpo, invoice_extra: invoiceData } : cuerpo)
 
   function stopStream() {
     if (streamRef.current) {
@@ -326,10 +332,10 @@ export default function PlateScanner({ onResult, onClose }) {
     const base64 = dataUrl.split(',')[1]
     const sizeKb = Math.round(base64.length * 3 / 4 / 1024)
 
-    const res = await api.post('/api/scan/plate', {
+    const res = await api.post('/api/scan/plate', conFactura({
       image_base64: base64,
       media_type: 'image/jpeg',
-    })
+    }))
 
     if (autoCaptureCancelRef.current) return false
 
@@ -379,10 +385,10 @@ export default function PlateScanner({ onResult, onClose }) {
         : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
       setStage('scanning')
       const sizeKb = Math.round(base64.length * 3 / 4 / 1024)
-      const res = await api.post('/api/scan/plate', {
+      const res = await api.post('/api/scan/plate', conFactura({
         image_base64: base64,
         media_type: mediaType,
-      })
+      }))
       if (!res.ok) {
         // Mostrar detalle tecnico para diagnosticar OCR fallido
         const detail = `[HTTP ${res.status || 'red'}] ${res.error || 'sin detail'} `
@@ -412,7 +418,7 @@ export default function PlateScanner({ onResult, onClose }) {
         return
       }
       setStage('scanning')
-      const res = await api.post('/api/scan/plate', { manual_plate: cleaned })
+      const res = await api.post('/api/scan/plate', conFactura({ manual_plate: cleaned }))
       if (!res.ok) {
         setError(res.error || 'No pudimos consultar la placa')
         setStage('manual')
@@ -426,7 +432,7 @@ export default function PlateScanner({ onResult, onClose }) {
         return
       }
       setStage('scanning')
-      const res = await api.post('/api/scan/plate', { manual_vin: cleaned })
+      const res = await api.post('/api/scan/plate', conFactura({ manual_vin: cleaned }))
       if (!res.ok) {
         setError(res.error || 'No pudimos consultar el VIN')
         setStage('manual')
@@ -446,7 +452,7 @@ export default function PlateScanner({ onResult, onClose }) {
     >
       <div className="vin-scanner" ref={modalRef} onClick={(e) => e.stopPropagation()}>
         <div className="vin-scanner-header">
-          <h2 id="plate-scanner-title"><ScanLine size={20} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />Escanear placa</h2>
+          <h2 id="plate-scanner-title"><ScanLine size={20} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />{stage === 'invoice_detected' ? 'Factura del auto' : 'Escanear placa'}</h2>
           <button onClick={handleOverlayClick} className="close-btn" aria-label="Cerrar">
             <X size={22} />
           </button>
@@ -455,7 +461,9 @@ export default function PlateScanner({ onResult, onClose }) {
         {stage === 'mode' && (
           <div className="scan-modes">
             <p className="muted">
-              Tres formas de capturar — elige la más cómoda.
+              {invoiceData
+                ? 'Factura lista. Ahora la placa o el NIV del auto.'
+                : '¿Tienes la factura? Empieza por su código QR: le preguntamos al SAT si es real. Si no, ve directo a la placa.'}
             </p>
             <button onClick={openCamera} className="primary big">
               <Camera size={20} strokeWidth={2.2} />
@@ -525,51 +533,58 @@ export default function PlateScanner({ onResult, onClose }) {
               <strong>Detectamos una factura del auto</strong>
             </div>
             <p className="muted">
-              Extrajimos estos datos del CFDI. Para completar el reporte
-              necesito que también escanees la placa o el NIV del auto.
+              {invoiceData?.leido_de === 'qr'
+                ? 'Leímos el código QR: estos son los datos exactos de la factura. Compáralos con lo que trae impreso.'
+                : 'Leímos estos datos de la foto. Revisa que sean iguales a los de la factura: con un solo carácter distinto, el SAT no la encuentra.'}
             </p>
             <div className="invoice-detected-fields">
               {invoiceData?.folio_fiscal_uuid && (
                 <div className="invoice-field">
-                  <span className="invoice-field-label">UUID CFDI</span>
+                  <span className="invoice-field-label">Folio fiscal</span>
                   <code className="invoice-field-value">{invoiceData.folio_fiscal_uuid}</code>
                 </div>
               )}
               {invoiceData?.rfc_emisor && (
                 <div className="invoice-field">
-                  <span className="invoice-field-label">RFC Emisor</span>
+                  <span className="invoice-field-label">RFC de quien facturó</span>
                   <code className="invoice-field-value">{invoiceData.rfc_emisor}</code>
                 </div>
               )}
               {invoiceData?.rfc_receptor && (
                 <div className="invoice-field">
-                  <span className="invoice-field-label">RFC Receptor</span>
+                  <span className="invoice-field-label">RFC a quien se facturó</span>
                   <code className="invoice-field-value">{invoiceData.rfc_receptor}</code>
                 </div>
               )}
-              {(invoiceData?.marca || invoiceData?.modelo || invoiceData?.año) && (
+              {(invoiceData?.marca || invoiceData?.modelo || invoiceData?.ano) && (
                 <div className="invoice-field">
                   <span className="invoice-field-label">Auto en factura</span>
                   <span className="invoice-field-value">
-                    {[invoiceData?.marca, invoiceData?.modelo, invoiceData?.año].filter(Boolean).join(' ')}
+                    {[invoiceData?.marca, invoiceData?.modelo, invoiceData?.ano].filter(Boolean).join(' ')}
                   </span>
                 </div>
               )}
               {invoiceData?.total && (
                 <div className="invoice-field">
-                  <span className="invoice-field-label">Total factura</span>
-                  <span className="invoice-field-value">${Number(invoiceData.total).toLocaleString('es-MX')} MXN</span>
+                  <span className="invoice-field-label">Total</span>
+                  <span className="invoice-field-value">{pesos(invoiceData.total)}</span>
                 </div>
               )}
             </div>
             <p className="muted small">
-              Estos datos se cross-validarán contra el listing y SAT cuando
-              desbloquees el reporte completo.
+              {seRevisaEnElSat(invoiceData)
+                ? 'En el reporte completo te decimos qué contestó el SAT: vigente, cancelada, con datos cambiados o inexistente.'
+                : 'Para preguntarle al SAT hacen falta el folio, los dos RFC y el total. Acércate al código QR: ahí vienen todos.'}
             </p>
             <div className="actions">
               <button onClick={() => setStage('mode')} className="primary">
-                <Camera size={18} /> Ahora escanea la placa o VIN
+                <Camera size={18} /> Ahora escanea la placa o el NIV
               </button>
+              {invoiceData?.leido_de !== 'qr' && (
+                <button onClick={() => { setInvoiceData(null); openCamera() }} className="secondary">
+                  <ScanLine size={18} /> Escanear el QR de la factura
+                </button>
+              )}
             </div>
           </div>
         )}

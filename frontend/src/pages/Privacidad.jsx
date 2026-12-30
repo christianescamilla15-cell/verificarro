@@ -55,6 +55,7 @@ export default function Privacidad() {
               <strong>Datos del CFDI</strong> (si subes factura): folio
               fiscal UUID, RFC del emisor y del receptor, fecha y
               total. Datos del titular ANTERIOR del vehículo, no tuyos.
+              Se los mandamos al SAT para saber si la factura es real.
             </li>
             <li>
               <strong>Datos de pago</strong>: procesados por Mercado

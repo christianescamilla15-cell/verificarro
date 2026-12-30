@@ -393,6 +393,8 @@ export default function PreviewReport() {
       {paywallOpen && (
         <PaywallModal
           reportId={data.report_id}
+          conFactura={Boolean(data.invoice_extra?.folio_fiscal_uuid && data.invoice_extra.rfc_emisor
+            && data.invoice_extra.rfc_receptor && data.invoice_extra.total)}
           onClose={() => setPaywallOpen(false)}
         />
       )}

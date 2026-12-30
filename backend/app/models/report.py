@@ -1,8 +1,8 @@
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, HttpUrl
+from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl
 
 
 def _utc_now() -> datetime:
@@ -62,6 +62,39 @@ class AnalyzeRequest(BaseModel):
         default=None,
         description="Resultado de REPUVE pegado a mano cuando reCaptcha bloquea auto-consulta",
     )
+
+
+def _short(limit: int) -> BeforeValidator:
+    return BeforeValidator(lambda v: (str(v).strip()[:limit] or None) if isinstance(v, str | int) else None)
+
+
+def _amount(value: object) -> float | None:
+    try:
+        amount = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return amount if 0 < amount < 1e9 else None
+
+
+class InvoiceExtra(BaseModel):
+    """Factura leída en el escaneo; la página la devuelve junto con la placa o el NIV.
+
+    Recorta o vacía lo que no sirve en vez de rechazarlo: un dato raro de la factura no debe impedir revisar la placa.
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    folio_fiscal_uuid: Annotated[str | None, _short(36)] = None
+    rfc_emisor: Annotated[str | None, _short(13)] = None
+    rfc_receptor: Annotated[str | None, _short(13)] = None
+    fecha: Annotated[str | None, _short(32)] = None
+    total: Annotated[float | None, BeforeValidator(_amount)] = None
+    marca: Annotated[str | None, _short(60)] = None
+    modelo: Annotated[str | None, _short(60)] = None
+    # El lector con IA lo llama de varias formas según la foto.
+    ano: Annotated[str | None, _short(4)] = Field(default=None, validation_alias=AliasChoices("ano", "anio", "año"))
+    niv: Annotated[str | None, _short(24)] = None
+    leido_de: Annotated[Literal["qr", "foto"], BeforeValidator(lambda v: "qr" if v == "qr" else "foto")] = "foto"
 
 
 class RepuveManual(BaseModel):
@@ -323,7 +356,14 @@ class InvoiceData(BaseModel):
     rfc_receptor: str | None = None  # Fase B
     fecha: datetime | None = None  # Fase B
     total_mxn: float | None = None  # Fase B
-    sat_status: Literal["vigente", "cancelado", "no_encontrado"] | None = None  # Fase C
+    # Qué auto dice la factura. Van aquí porque el reporte previo es lo único que llega del escaneo al pago.
+    marca: str | None = None
+    modelo: str | None = None
+    ano: str | None = None
+    niv: str | None = None
+    # «qr» = datos exactos del código de la factura; «foto» = leídos con IA, pueden traer un carácter mal.
+    leido_de: Literal["qr", "foto"] | None = None
+    sat_status: Literal["vigente", "cancelado", "no_coincide", "no_encontrado"] | None = None  # Fase C
     sat_checked_at: datetime | None = None  # Fase C
     notes: str = ""
 

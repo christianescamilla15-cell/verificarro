@@ -35,6 +35,7 @@ from app.services.pipeline._preview import (
 from app.services.pipeline.invoice import (
     build_invoice_data_with_verification,
     build_questions_for_seller,
+    sat_finding,
 )
 from app.services.pipeline.mappers import (
     build_consultation_links_models,
@@ -160,29 +161,9 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
                 excerpt=f.message,
             ))
 
-    # Findings adicionales por SAT verify (Fase C) — si invoice_data
-    # tiene sat_status, traducimos a finding según gravedad.
-    if invoice_data and invoice_data.sat_status:
-        if invoice_data.sat_status == "cancelado":
-            description_findings.append(DescriptionFinding(
-                flag="vague_history",
-                severity="high",
-                excerpt=(
-                    f"SAT confirma que la factura (UUID "
-                    f"{invoice_data.folio_fiscal_uuid}) está CANCELADA. "
-                    "El dueño previo la canceló — verifica por qué con el vendedor."
-                ),
-            ))
-        elif invoice_data.sat_status == "no_encontrado":
-            description_findings.append(DescriptionFinding(
-                flag="vague_history",
-                severity="high",
-                excerpt=(
-                    f"SAT NO ENCUENTRA la factura con UUID "
-                    f"{invoice_data.folio_fiscal_uuid}. Posible factura "
-                    "falsa/inventada — fraude documental obvio."
-                ),
-            ))
+    # Lo que contestó el SAT, traducido a bandera.
+    if invoice_data and (sat_flag := sat_finding(invoice_data)):
+        description_findings.append(sat_flag)
 
     report = Report(
         # Placeholders; `scoring.populate` los sobreescribe abajo.

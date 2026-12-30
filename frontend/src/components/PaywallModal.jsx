@@ -13,7 +13,7 @@ import WhatsAppButton from './WhatsAppButton.jsx'
  * comparado). Si no pegan URL, el unlock entrega el detalle de
  * REPUVE pero NO precio justo ni fotos IA.
  */
-export default function PaywallModal({ reportId, onClose }) {
+export default function PaywallModal({ reportId, conFactura = false, onClose }) {
   const [email, setEmail] = useState('')
   const [listingUrl, setListingUrl] = useState('')
   const [invoiceNumber, setInvoiceNumber] = useState('')
@@ -100,21 +100,29 @@ export default function PaywallModal({ reportId, onClose }) {
             </small>
           </label>
 
-          <label>
-            Folio de la factura del auto <span className="muted">(opcional)</span>
-            <input
-              type="text"
-              maxLength={64}
-              placeholder="UUID CFDI o número de folio"
-              value={invoiceNumber}
-              onChange={(e) => setInvoiceNumber(e.target.value)}
-            />
-            <small className="muted">
-              Si el vendedor ya te lo dio, lo incluimos en el reporte como
-              instrucción para que valides que la factura física coincida.
-              Próximamente: validación automática contra SAT.
-            </small>
-          </label>
+          {conFactura ? (
+            <p className="muted small">
+              <ShieldCheck size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
+              Ya tenemos tu factura: al pagar le preguntamos al SAT y el
+              resultado sale en tu reporte.
+            </p>
+          ) : (
+            <label>
+              Folio de la factura del auto <span className="muted">(opcional)</span>
+              <input
+                type="text"
+                maxLength={64}
+                placeholder="UUID CFDI o número de folio"
+                value={invoiceNumber}
+                onChange={(e) => setInvoiceNumber(e.target.value)}
+              />
+              <small className="muted">
+                Queda anotado en tu reporte para que lo compares con la
+                factura. Con sólo el folio el SAT no contesta: si quieres que
+                le preguntemos, escanea antes el código QR de la factura.
+              </small>
+            </label>
+          )}
 
           <div className="tier-select">
             <label className={`tier ${tier === 'basic' ? 'active' : ''}`}>

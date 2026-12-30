@@ -52,7 +52,7 @@ from app.analyzers.rules_version import current_rules_version
 from app.config import get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus
 from app.db.session import get_session_factory
-from app.models.report import AnalyzeRequest, ManualListing, PhotoFinding, Source
+from app.models.report import AnalyzeRequest, InvoiceExtra, ManualListing, PhotoFinding, Source
 from app.services import photo_dedup
 from app.services.email import send_report_email
 from app.services.pdf_report import generate_pdf
@@ -478,14 +478,11 @@ def _build_analyze_request(
     if preview and preview.report_json:
         existing_invoice = preview.report_json.get("invoice")
         if isinstance(existing_invoice, dict):
-            # Reconstruir extra dict desde campos guardados
-            inv_extra = {}
-            for key in ("rfc_emisor", "rfc_receptor", "marca", "modelo", "año", "niv"):
-                v = existing_invoice.get(key)
-                if v:
-                    inv_extra[key] = v
-            if inv_extra:
-                invoice_extra = inv_extra
+            # Mismos nombres en los dos lados, salvo el total.
+            saved = {**existing_invoice, "total": existing_invoice.get("total_mxn")}
+            extra = InvoiceExtra.model_validate(saved).model_dump(exclude_none=True)
+            if extra.keys() - {"leido_de"}:
+                invoice_extra = extra
 
     if payment.listing_url:
         return AnalyzeRequest(
