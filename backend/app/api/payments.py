@@ -596,7 +596,7 @@ async def payment_status(
 
 def _by_report(request: Request) -> str:
     # Con el token en la llave, quien no lo tiene no puede gastarle los intentos a quien sí pagó.
-    return f"{request.path_params.get('external_reference')}:{request.query_params.get('token')}"
+    return ":".join((request.path_params["external_reference"], request.query_params.get("token") or ""))
 
 
 @router.post("/payments/{external_reference}/sat", response_model=PaymentStatusResponse)

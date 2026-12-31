@@ -5,6 +5,8 @@ Playwright. La invocación real va en `tests/test_repuve_live.py`,
 saltada por default.
 """
 
+import time
+
 import pytest
 
 from app.scrapers.repuve import (
@@ -185,3 +187,10 @@ def test_normalize_vin(raw: str, expected: str) -> None:
 )
 def test_is_valid_vin(vin: str, expected: bool) -> None:
     assert _is_valid_vin(vin) is expected
+
+
+def test_un_texto_lleno_de_signos_no_deja_lento_al_servidor() -> None:
+    """La captura la sube quien sea: antes el tiempo crecía al cuadrado (100 mil «<» eran más de diez segundos)."""
+    inicio = time.perf_counter()
+    assert parse_response("<" * 100_000, plate="ABC123D").queried is False
+    assert time.perf_counter() - inicio < 2

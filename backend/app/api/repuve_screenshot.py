@@ -245,7 +245,7 @@ def _appears(expected: str | None, text: str) -> bool:
     """¿Está esta placa o NIV en la captura, con o sin guiones y sin importar cómo lo rotule?"""
     if not (chars := normalize_plate(expected)):
         return False
-    written = r"[ .·-]{0,3}".join(chars)
+    written = r"[ .·-]{0,3}".join(map(re.escape, chars))
     return re.search(rf"(?<![A-Z0-9]){written}(?![A-Z0-9])", text.upper()) is not None
 
 

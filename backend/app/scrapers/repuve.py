@@ -1372,7 +1372,7 @@ def parse_response(
     )
 
 
-_INLINE_TAG = re.compile(r"</?(?:a|b|i|u|em|strong|span|font|small)\b[^>]*>", re.IGNORECASE)
+_INLINE_TAG = re.compile(r"</?(?:a|b|i|u|em|strong|span|font|small)\b[^<>]*>", re.IGNORECASE)
 _THEFT = re.compile(r"\b(?:reportes?\b(?!\s+(?:\w+\s+){0,4}rob[oa])|rob(?:os?|ad[oa]s?)\b)")
 _WHAT = (
     r"(?:reportes?|denuncias?|registros?|antecedentes?|avisos?|averiguacion(?:es)?(?:\s+previas?)?|informacion|indicios"
@@ -1407,7 +1407,7 @@ _TITLE = re.compile(rf"(?:^|\n)\s*(?:{_WHAT}\s+(?:de|por)\s+)?$")
 
 def _read_theft(html: str) -> tuple[set[str], str]:
     """Qué dice cada mención de robo («si», «no», «dudoso») y el texto que queda al quitar las negadas."""
-    text = re.sub(r"<[^>]+>", "\n", _INLINE_TAG.sub(" ", html)).lower()
+    text = re.sub(r"<[^<>]+>", "\n", _INLINE_TAG.sub(" ", html)).lower()
     text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     text = re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
     said, rest, end = set(), "", 0
@@ -1430,7 +1430,7 @@ def _read_theft(html: str) -> tuple[set[str], str]:
 
 
 def _strip_html(html: str) -> str:
-    no_tags = re.sub(r"<[^>]+>", " ", html)
+    no_tags = re.sub(r"<[^<>]+>", " ", html)
     return re.sub(r"\s+", " ", no_tags).strip()
 
 
