@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from typing import Literal
 
 # ---------------------------------------------------------------------------
 # Year codes (posición 10)
@@ -154,7 +155,8 @@ _WMI_TABLE: dict[str, tuple[str, str, list[str]]] = {
     # --- Hyundai + Kia ---
     "KMH": ("Corea", "Hyundai", []),
     "KM8": ("Corea", "Hyundai", []),
-    "5XY": ("USA", "Hyundai", []),
+    "5XY": ("USA", "Hyundai", ["Kia"]),  # la misma planta arma el Santa Fe y el Sorento
+    "5NM": ("USA", "Hyundai", []),
     "5NP": ("USA", "Hyundai", []),
     "KNA": ("Corea", "Kia", []),
     "KND": ("Corea", "Kia", []),
@@ -175,7 +177,7 @@ _WMI_TABLE: dict[str, tuple[str, str, list[str]]] = {
     "4A4": ("USA", "Mitsubishi", []),
 
     # --- Subaru ---
-    "JF1": ("Japón", "Subaru", []),
+    "JF1": ("Japón", "Subaru", ["Toyota"]),  # Subaru arma el Toyota 86
     "JF2": ("Japón", "Subaru", []),
     "4S3": ("USA", "Subaru", []),
     "4S4": ("USA", "Subaru", []),
@@ -272,6 +274,22 @@ def normalize_vin(raw: str) -> str:
     if not raw:
         return ""
     return _NORMALIZE_RE.sub("", raw.upper())
+
+
+def compare_vins(a: str, b: str) -> Literal["igual", "casi", "distinto"]:
+    """«casi» = una o dos letras de diferencia: puede ser una foto mal leída, así que se pide comparar y no se acusa.
+
+    Es la misma regla que `niv()` en `frontend/src/lib/semaforo.js`: el teléfono y el reporte deben decir lo mismo.
+    """
+    a, b = normalize_vin(a), normalize_vin(b)
+    if a == b:
+        return "igual"
+    return "casi" if len(a) == len(b) and sum(x != y for x, y in zip(a, b)) <= 2 else "distinto"
+
+
+def make_is_certain(wmi: str) -> bool:
+    """¿La marca sale del inicio exacto del NIV? Si no, `decode` la supuso por los dos primeros caracteres."""
+    return wmi in _WMI_TABLE
 
 
 def decode(raw_vin: str) -> VinDecoded:

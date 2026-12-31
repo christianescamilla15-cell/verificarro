@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Smartphone } from 'lucide-react'
 
 const yaInstalada = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true
 const esIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent)
@@ -28,7 +27,7 @@ export default function InstalarApp() {
         window.__instalar = null
         setAviso(null) // cada aviso del navegador sirve una sola vez
       }}>
-        <Smartphone size={18} /> Instalar en mi celular
+        Instalar en mi celular
       </button>
     )
   }

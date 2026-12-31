@@ -42,7 +42,8 @@ def _filas_del_tablero(page: Page) -> Counter:
         fila = filas.nth(i)
         placa = fila.locator(".report-row-meta strong").inner_text().strip()
         puntaje = fila.locator(".report-row-score")
-        riesgo = next(c.removeprefix("risk-") for c in puntaje.get_attribute("class").split() if c.startswith("risk-"))
+        color = next(c for c in fila.get_attribute("class").split() if c.startswith("es-"))
+        riesgo = {"es-verde": "green", "es-amarillo": "yellow", "es-rojo": "red"}[color]
         observadas.append((placa, puntaje.inner_text().strip(), riesgo))
     return Counter(observadas)
 

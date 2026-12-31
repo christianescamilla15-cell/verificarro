@@ -23,6 +23,7 @@ from app.api import (  # noqa: E402
     analyze,
     auth,
     health,
+    listing_text,
     payments,
     repuve_extension,
     repuve_live,
@@ -315,12 +316,15 @@ def create_app() -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(analyze.router, prefix="/api")
+    app.include_router(listing_text.router, prefix="/api")
     app.include_router(payments.router, prefix="/api")
     app.include_router(auth.router, prefix="/api")
     app.include_router(scan.router, prefix="/api")
     app.include_router(repuve_extension.router, prefix="/api")
     app.include_router(repuve_screenshot.router, prefix="/api")
-    app.include_router(repuve_live.router, prefix="/api")
+    if settings.repuve_auto:
+        # Resuelve el captcha de REPUVE con ayuda del comprador. Apagado: su página pide que la consulte una persona.
+        app.include_router(repuve_live.router, prefix="/api")
 
     return app
 

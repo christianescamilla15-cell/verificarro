@@ -1,6 +1,6 @@
 # ADR 0003 · REPUVE con degradación en capas, nunca bloqueante
 
-- Estado: aceptada · Fecha: 2026-05-02 a 2026-05-14 (registrada el 2026-11-19 a partir del código)
+- Estado: aceptada, cambiada en parte por el ADR 0005 · Fecha: 2026-05-02 a 2026-05-14 (registrada el 2026-11-19 a partir del código)
 - Código: `backend/app/scrapers/repuve.py`, `backend/app/scraper_main.py`, `backend/scraper-mx.Dockerfile`,
   `extension/`, `backend/app/api/repuve_{extension,screenshot,live}.py`,
   `backend/app/services/pipeline/_preview.py::run_repuve_preview`

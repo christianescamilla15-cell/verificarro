@@ -87,7 +87,10 @@ async function request(path, { method = 'GET', body, headers = {} } = {}) {
     return {
       ok: false,
       status: response.status,
-      error: payload?.detail || `Error ${response.status}`,
+      // Cuando un dato viene mal, `detail` es una lista para programadores: a la persona se le dice otra cosa.
+      error: typeof payload?.detail === 'string' ? payload.detail
+        : response.status === 422 ? 'Un dato no se entendió. Revísalo e intenta otra vez.'
+        : response.status === 429 ? 'Van muchos intentos seguidos. Espera unos minutos.' : `Error ${response.status}`,
       detail: payload,
     }
   }

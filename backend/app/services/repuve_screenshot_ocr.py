@@ -76,7 +76,10 @@ CONTENIDO QUE DEBES EXTRAER (cualquier formato):
 - "No se encontro" / "Sin informacion" / "No existe registro" / \
   "Vehiculo no inscrito"
 - "Situacion legal: Regular" / "Vigente" / "Irregular"
-- Marca, modelo, anio, placa, NIV/serie del vehiculo
+- Marca, modelo, anio, placa, NIV/serie del vehiculo. Copia SIEMPRE \
+la placa y el NIV si se ven: sin ellos no se sabe de que auto es
+- El resultado de CADA institucion (Fiscalia, OCRA), en renglones \
+separados, aunque sean distintos entre si
 
 REGLAS:
 1. Si el documento NO es de REPUVE (es otro sitio, otro PDF, foto \

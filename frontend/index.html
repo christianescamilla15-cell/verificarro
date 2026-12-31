@@ -1,30 +1,13 @@
 <!doctype html>
-<html lang="es-MX" class="dark">
+<html lang="es-MX">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#06080d" />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ff8ac4" />
+    <meta name="color-scheme" content="only light" />
+    <link rel="preload" href="/letras/saira.woff2" as="font" type="font/woff2" crossorigin />
 
-    <!-- Resolve theme antes del paint para evitar FOUC al recargar en light. -->
     <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem('verificarro_theme');
-          var mql = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)');
-          var theme = stored === 'light' || stored === 'dark'
-            ? stored
-            : (mql && mql.matches ? 'light' : 'dark');
-          var html = document.documentElement;
-          if (theme === 'light') {
-            html.classList.add('light');
-            html.classList.remove('dark');
-          } else {
-            html.classList.add('dark');
-            html.classList.remove('light');
-          }
-        } catch (_) { /* localStorage puede fallar en privado */ }
-      })();
       // El navegador ofrece instalar una sola vez y a veces antes de que cargue la página: se guarda para el botón.
       window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__instalar = e; });
     </script>
@@ -33,7 +16,7 @@
     <title>Verificarro — Checa tu auto antes de soltar el cash</title>
     <meta
       name="description"
-      content="Escanea la placa de cualquier auto en Marketplace MX y recibe un preview gratis con REPUVE oficial, precio justo de mercado, análisis de fotos con IA y detección de placa clonada. Reporte completo desde $49 MXN."
+      content="Revisa un auto usado antes de pagarlo: el anuncio, la placa en REPUVE, la factura ante el SAT y 12 puntos frente al auto. Gratis y sin registrarte. Reporte completo desde $49 MXN."
     />
     <meta
       name="keywords"
@@ -60,7 +43,7 @@
     />
     <meta
       property="og:description"
-      content="Preview gratis con REPUVE. Reporte completo $49 MXN: precio justo, fotos con IA, factura SAT, escáner de placa clonada. Hecho en México."
+      content="Revisa el anuncio, la placa, la factura y el auto paso a paso. Gratis desde tu celular. Reporte completo $49 MXN."
     />
     <meta property="og:image" content="https://verificarro.mx/og-image.png" />
     <meta property="og:image:width" content="1200" />
@@ -75,7 +58,7 @@
     <meta name="twitter:title" content="Verificarro — Checa tu auto antes de soltar el cash" />
     <meta
       name="twitter:description"
-      content="Preview gratis con REPUVE. Reporte completo $49 MXN. Detecta placa clonada, precio sobrepuesto y factura falsa."
+      content="Revisa el anuncio, la placa, la factura y el auto paso a paso. Gratis desde tu celular. Reporte completo $49 MXN."
     />
     <meta name="twitter:image" content="https://verificarro.mx/og-image.png" />
     <meta name="twitter:image:alt" content="Verificarro — verificación de autos usados México" />
@@ -83,20 +66,12 @@
     <!-- ===== Apple ===== -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Verificarro" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
     <!-- ===== Favicon ===== -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-
-    <!-- ===== Fonts ===== -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
-    />
 
     <!-- ===== Structured data (Schema.org JSON-LD) ===== -->
     <script type="application/ld+json">
@@ -105,7 +80,7 @@
         "@type": "Service",
         "name": "Verificarro",
         "url": "https://verificarro.mx/",
-        "description": "Servicio de verificación de autos usados en México. REPUVE oficial, análisis de fotos con IA, precio justo del mercado, detección de placa clonada y factura SAT.",
+        "description": "Servicio de verificación de autos usados en México. Guía de revisión, señales de alerta en el anuncio, consulta de la factura ante el SAT y comparación de precio.",
         "areaServed": {
           "@type": "Country",
           "name": "México"
@@ -122,7 +97,7 @@
             "name": "Reporte Básico",
             "price": "49",
             "priceCurrency": "MXN",
-            "description": "Reporte completo con análisis del anuncio, REPUVE, precio justo, fotos con IA y escaneo de VIN físico"
+            "description": "Respuesta del SAT sobre la factura, comparación de precio, análisis de fotos del anuncio y PDF"
           },
           {
             "@type": "Offer",
@@ -134,21 +109,8 @@
         ]
       }
     </script>
-    <script type="application/ld+json">
-      {
-        "@context": "https://schema.org",
-        "@type": "WebSite",
-        "name": "Verificarro",
-        "url": "https://verificarro.mx/",
-        "potentialAction": {
-          "@type": "SearchAction",
-          "target": "https://verificarro.mx/?placa={search_term_string}",
-          "query-input": "required name=search_term_string"
-        }
-      }
-    </script>
   </head>
-  <body class="dark">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

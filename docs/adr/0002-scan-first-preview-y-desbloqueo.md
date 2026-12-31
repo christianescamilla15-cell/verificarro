@@ -1,6 +1,6 @@
 # ADR 0002 · Scan-first: preview gratuito y desbloqueo por pago sobre el mismo registro
 
-- Estado: aceptada · Fecha: 2026-05-01 (registrada el 2026-11-19 a partir del código)
+- Estado: aceptada, cambiada en parte por el ADR 0005 · Fecha: 2026-05-01 (registrada el 2026-11-19 a partir del código)
 - Código: `backend/app/api/scan.py`, `backend/app/services/pipeline/orchestrator.py::run_preview_pipeline`,
   `backend/app/services/report_generator.py::unlock_report_for_payment`, `backend/app/db/models/report.py`
 - Commits: 5eec1ec, c8056fe, 5c131bc

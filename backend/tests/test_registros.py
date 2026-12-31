@@ -15,6 +15,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
+from app.analyzers.scoring import score_breakdown
 from app.models.report import (
     AnalyzeRequest,
     InvoiceData,
@@ -69,9 +70,10 @@ async def test_sat_cancelled_or_missing_invoice_is_high_flag(sat_status: str) ->
     graves = [f for f in report.description_findings if f.severity == "high"]
     assert len(graves) == 1
     assert "SAT" in graves[0].excerpt
-    # Una bandera grave en descripción castiga 10 puntos.
-    limpio = await _run_with_sat("vigente")
-    assert report.score == limpio.score - 10
+    # Una bandera grave en descripción castiga 10 puntos, pero ésta sola basta para rojo.
+    assert score_breakdown(report)["descripcion"] == 10
+    assert (report.score, report.risk_level) == (39, RiskLevel.RED)
+    assert "SAT" in report.summary
 
 
 @pytest.mark.asyncio

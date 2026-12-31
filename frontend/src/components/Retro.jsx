@@ -24,10 +24,10 @@ export default function Retro() {
   }
 
   return (
-    <form className="report-section retro" onSubmit={enviar}>
+    <form className="retro" onSubmit={enviar}>
       <h2>¿Qué te faltó o qué no te sirvió?</h2>
       <fieldset className="retro-notas">
-        <legend className="muted small">¿Qué tan útil fue? (1 nada, 5 mucho)</legend>
+        <legend>¿Qué tan útil fue? (1 nada, 5 mucho)</legend>
         {[1, 2, 3, 4, 5].map((n) => (
           <label key={n} className={calificacion === n ? 'activa' : ''}>
             <input
@@ -49,7 +49,7 @@ export default function Retro() {
         value={correo} onChange={(e) => setCorreo(e.target.value)}
       />
       <button
-        type="submit" className="secondary"
+        type="submit" className="secondary ancho"
         disabled={estado === 'enviando' || (!calificacion && !texto.trim())}
       >
         {estado === 'enviando' ? 'Enviando…' : 'Enviar'}

@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
+import { guardarInforme } from '../lib/reporte.js'
+import Carro from '../carro/Carro.jsx'
+import Pantalla from '../components/Pantalla.jsx'
 import Retro from '../components/Retro.jsx'
 import Spinner from '../components/Spinner.jsx'
 import ReportView from './Report.jsx'
 
 const POLL_INTERVAL_MS = 2500
 const MAX_POLL_ATTEMPTS = 120  // ~5 min
+const VUELTA = ['frente', 'puerta', 'costado', 'atras'] // mientras espera, el carro da la vuelta
 
 export default function CheckoutSuccess() {
   const [params] = useSearchParams()
@@ -19,6 +23,7 @@ export default function CheckoutSuccess() {
   const [paymentStatus, setPaymentStatus] = useState(null)
   const [report, setReport] = useState(null)
   const [token, setToken] = useState(null)
+  const [auto, setAuto] = useState(null) // el auto guardado al que pertenece este reporte, si está en este teléfono
   const [error, setError] = useState(null)
   const [attempts, setAttempts] = useState(0)
   const attemptsRef = useRef(0)  // MOD-006: leer attempts sin re-disparar effect
@@ -71,6 +76,7 @@ export default function CheckoutSuccess() {
       if (res.data.report_status === 'unlocked' && res.data.report_json) {
         // El token se conserva: lo pide la descarga del PDF, y borrarlo dejaba sin reporte a quien recargaba la página.
         setToken(pollingToken)
+        setAuto(guardarInforme(externalRef, res.data.report_json))
         setReport(res.data.report_json)
         return
       }
@@ -100,32 +106,26 @@ export default function CheckoutSuccess() {
     // cada incremento, generando timers paralelos y duplicando el polling.
   }, [externalRef])
 
-  if (error) {
-    return (
-      <div className="auth-card">
-        <h1>⚠️ {error}</h1>
-        <a href="/" className="primary">Volver al inicio</a>
-        <Retro />
-      </div>
-    )
-  }
-
   if (report) {
-    return <ReportView reportData={report} pago={{ externalRef, token }} />
+    return <ReportView reportData={report} pago={{ externalRef, token }} auto={auto} onReporte={setReport} />
   }
 
   return (
-    <div className="auth-card">
-      <h1>{paymentStatus === 'paid' ? 'Generando tu reporte…' : 'Confirmando pago…'}</h1>
-      <Spinner message={
-        paymentStatus === 'paid'
-          ? 'Estamos analizando el anuncio. Esto toma ~30 segundos. No cierres esta página.'
-          : 'Esperando confirmación de Mercado Pago…'
-      } />
-      <p className="muted small">
-        Estado del pago: <strong>{paymentStatus || 'consultando…'}</strong>
-        {' · '} Intento {attempts + 1} de {MAX_POLL_ATTEMPTS}
-      </p>
-    </div>
+    <Pantalla fondo={error ? 'amarillo' : 'lila'} className="auth-card">
+      <div className="escenario"><Carro vista={VUELTA[attempts % VUELTA.length]} vidrio="" /></div>
+      {error ? (
+        <>
+          <h1>{error}</h1>
+          <a href="/autos" className="primary">Volver a mis autos</a>
+          <Retro />
+        </>
+      ) : (
+        <>
+          <h1>{paymentStatus === 'paid' ? 'Armando tu reporte' : 'Confirmando pago'}</h1>
+          <Spinner message={paymentStatus === 'paid'
+            ? 'Tarda como medio minuto. No cierres esta página.' : 'Esperando a Mercado Pago…'} />
+        </>
+      )}
+    </Pantalla>
   )
 }

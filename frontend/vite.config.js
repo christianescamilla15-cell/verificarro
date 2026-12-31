@@ -32,9 +32,6 @@ const config = {
             { name: 'react-vendor', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 2 },
             { name: 'router', test: /[\\/]node_modules[\\/](react-router|react-router-dom)[\\/]/, priority: 1 },
           ],
-          // lucide-react se queda con el resto del app code porque
-          // tree-shaking ya splittea iconos por chunk de page; sacarlo
-          // a su propio chunk duplicaría algunos iconos.
         },
       },
     },

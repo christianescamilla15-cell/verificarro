@@ -9,8 +9,10 @@ Cubre los 4 escenarios de fraude que la feature ataca:
 
 import pytest
 
-from app.analyzers.vin_check import check
+from app.analyzers.vin_check import check, compare_with_car
 from app.models.report import ListingData, RepuveResult, Source
+
+_NIV = "19XFC2F58JE000001"
 
 
 def _listing(
@@ -41,7 +43,7 @@ def test_make_mismatch_high_alert() -> None:
     result = check("5YFEPRAE0LP000001", listing)
     assert result.matches_listing is False
     high_alerts = [a for a in result.alerts if a.severity == "high"]
-    assert any("PLACA CLONADA" in a.message for a in high_alerts)
+    assert any("es de un Toyota y el anuncio dice Honda" in a.message for a in high_alerts)
 
 
 def test_make_alias_match_no_alert() -> None:
@@ -49,10 +51,62 @@ def test_make_alias_match_no_alert() -> None:
     listing = _listing(make="Acura", model="TLX", year=2020)
     # 19U... es Honda con alias Acura
     result = check("19UUB1F5XLA000001", listing)
-    # No debe tener alerta high de "placa clonada"
-    high = [a for a in result.alerts if a.severity == "high"
-            and "CLONADA" in a.message]
-    assert high == []
+    assert [a for a in result.alerts if a.severity == "high"] == []
+
+
+@pytest.mark.parametrize(("marca", "vin", "year"), [
+    ("Mercedes Benz", "WDDGF4HB1FR000001", 2015),
+    ("mercedes", "WDDGF4HB1FR000001", 2015),
+    ("Dodge", "3C4PDCAB1FT000001", 2015),          # Journey
+    ("Dodge", "3C6SRADT1FG000001", 2015),          # Ram
+    ("RAM", "1C6RR6LT1FS000001", 2015),
+    ("Dodge", "KMHCN4AC1AU000001", 2010),          # Attitude, hecho por Hyundai
+    ("VW", "3VWD17AJ1FM000001", 2015),
+    ("NISSAN MEXICANA", "3N1CN7AD1FL000001", 2015),
+    ("Omoda", "LVTDB21B1PD000001", 2023),          # la vende Chirey
+    ("Cupra", "VSSZZZKM1NR000001", 2022),
+    ("Kia", "5XYKT3A60DG000001", 2013),            # Sorento, de la planta del Santa Fe
+    ("Citroen", "VF7DDNFPBAJ000001", 2010),
+])
+def test_un_auto_honesto_no_sale_como_de_otra_marca(marca: str, vin: str, year: int) -> None:
+    result = check(vin, _listing(make=marca, model="", year=year))
+    assert result.matches_listing is True
+    assert [a.message for a in result.alerts if "dígito" not in a.message and "Checksum" not in a.message] == []
+
+
+@pytest.mark.parametrize(("marca", "vin"), [
+    ("Nisan", "3N1CN7AD1FL000001"),       # marca mal escrita
+    ("Hyundai", "5NZCN7AD1FL000001"),     # inicio de NIV que no está en la tabla: la marca se supone
+])
+def test_si_la_marca_no_es_segura_pregunta_y_no_da_por_hecho_que_es_otro_auto(marca: str, vin: str) -> None:
+    result = check(vin, _listing(make=marca, year=2015))
+    assert result.matches_listing is True
+    assert [a.severity for a in result.alerts if "parece" in a.message] == ["medium"]
+    assert not any(a.severity == "high" for a in result.alerts)
+
+
+@pytest.mark.parametrize(("nombre", "marca", "vin", "year"), [
+    ("Tsuru 2014", "Nissan", "3N1EB31S5EK300001", 2014),
+    ("Ibiza 2011", "SEAT", "VSSZZZ6JZBR000001", 2011),
+    ("Golf 2011", "VW", "WVWZZZ1KZBW000001", 2011),
+])
+def test_la_vuelta_de_30_anios_no_vuelve_viejo_a_un_auto_honesto(nombre: str, marca: str, vin: str, year: int) -> None:
+    """La posición 7 sólo dice la vuelta en autos hechos para Estados Unidos: éstos se leían 30 años más viejos → rojo."""
+    result = check(vin, _listing(make=marca, year=year))
+    assert (result.decoded.year, result.matches_listing) == (year, True), nombre
+
+
+@pytest.mark.parametrize(("papeles", "auto", "severidad"), [
+    (_NIV, _NIV, None),
+    (_NIV, _NIV[:-1] + "7", "medium"),
+    (_NIV, _NIV[:-2] + "77", "medium"),
+    (_NIV, _NIV[:-3] + "777", "high"),
+    (_NIV, "3VWFE21C04M000001", "high"),
+    (_NIV[:-1], _NIV, "high"),            # de otro largo no es «casi»: misma regla que el teléfono
+])
+def test_el_niv_del_auto_contra_el_de_los_papeles(papeles: str, auto: str, severidad: str | None) -> None:
+    alerta = compare_with_car(papeles, auto)
+    assert (alerta and alerta.severity) == severidad
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +121,7 @@ def test_year_within_tolerance_low_alert_only() -> None:
     # Debe matchear (tolerancia ±1)
     assert result.matches_listing is True
     # Pero generar low alert informativo
-    assert any(a.severity == "low" and "1 año" in a.message for a in result.alerts)
+    assert any(a.severity == "low" and "Un año de diferencia" in a.message for a in result.alerts)
 
 
 def test_year_off_by_2_medium_alert() -> None:
@@ -105,7 +159,7 @@ def test_vin_in_description_extracted_and_compared() -> None:
     # Usuario escanea otro VIN en el auto físico
     result = check("2HGFC2F65JH999999", listing)
     assert result.vin_in_description == "2HGFC2F65JH500001"
-    assert any("NO COINCIDEN" in a.message and a.severity == "high"
+    assert any("no coinciden" in a.message and a.severity == "high"
                for a in result.alerts)
 
 
@@ -115,7 +169,7 @@ def test_vin_in_description_match_no_alert() -> None:
     )
     result = check("2HGFC2F65JH500001", listing)
     assert result.vin_in_description == "2HGFC2F65JH500001"
-    no_coinciden = [a for a in result.alerts if "NO COINCIDEN" in a.message]
+    no_coinciden = [a for a in result.alerts if "no coinciden" in a.message]
     assert no_coinciden == []
 
 
@@ -137,7 +191,7 @@ def test_repuve_vin_mismatch_high_alert() -> None:
     )
     result = check("2HGFC2F65JH999999", listing, repuve)
     high = [a for a in result.alerts if a.severity == "high"]
-    assert any("clonación de placa" in a.message.lower() for a in high)
+    assert any("REPUVE" in a.message for a in high)
 
 
 def test_repuve_vin_match_no_alert() -> None:
@@ -147,9 +201,7 @@ def test_repuve_vin_match_no_alert() -> None:
         is_stolen=False, raw_status="manual",
     )
     result = check("2HGFC2F65JH500001", listing, repuve)
-    high_clone = [a for a in result.alerts
-                  if "clonación" in a.message.lower()]
-    assert high_clone == []
+    assert not any("REPUVE" in a.message for a in result.alerts)
 
 
 def test_repuve_without_vin_no_alert() -> None:

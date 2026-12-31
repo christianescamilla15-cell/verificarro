@@ -57,7 +57,7 @@ def test_screenshot_validates_image_size_limit(client: TestClient) -> None:
 def test_screenshot_accepts_pdf_media_type(client: TestClient) -> None:
     """PDF de REPUVE es la salida principal (FLAG_SECURE bloquea screenshots)."""
     fake = RepuveScreenshotResult(
-        text="Sin reportes de robo",
+        text="Placa: ABC1234 Sin reportes de robo",
         found_modal=True,
         confidence="high",
         notes="",
@@ -120,7 +120,7 @@ def test_screenshot_sin_reportes_parsed_via_canonical_parser(
     client: TestClient,
 ) -> None:
     fake = RepuveScreenshotResult(
-        text="Sin reportes de robo. Situación legal: Regular.",
+        text="Placa: ABC1234. Sin reportes de robo. Situación legal: Regular.",
         found_modal=True,
         confidence="high",
         notes="modal claro",
@@ -144,7 +144,7 @@ def test_screenshot_robado_parsed_via_canonical_parser(
     client: TestClient,
 ) -> None:
     fake = RepuveScreenshotResult(
-        text="Presenta reporte de robo activo. Vehículo robado.",
+        text="Placa: ABC1234. Presenta reporte de robo activo. Vehículo robado.",
         found_modal=True,
         confidence="medium",
         notes="",

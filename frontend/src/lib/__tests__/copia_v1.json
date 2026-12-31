@@ -1,0 +1,8 @@
+{"v":1,"autos":[
+{"id":"1767139200000","creado":1767139200000,"tocado":1767139260000,"placa":"ABC123D","niv":"19XFC2F58JE000001","nivAuto":"19XFC2F58JE000001",
+"anuncio":{"texto":"Honda Civic 2018 $230,000","marca":"Honda","modelo":"Civic","ano":2018,"precio":230000,"alertas":[{"flag":"urgency","severity":"medium","excerpt":"vendedor expresa urgencia: 'urge vender'"}]},
+"factura":{"folio_fiscal_uuid":"CEE4BE01-ADFA-4DEB-8421-ADD60F0BEDAC","rfc_emisor":"POT9207213D6","rfc_receptor":"DIM8701081LA","total":2010.01,"leido_de":"qr"},
+"repuve":{"is_stolen":false,"has_legal_status":true,"raw_status":"sin_reportes","sello":"a.b.c"},
+"respuestas":{"dueno":"si","motor":"nose"},"pago":{"ref":"ref-1","reporteId":"rep-1"},"informe":{"sat":"vigente","score":88}},
+{"id":"1767139100000","creado":1767139100000,"tocado":1767139100000,"placa":"XYZ789Q"}
+]}

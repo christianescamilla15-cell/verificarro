@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import Pantalla from '../components/Pantalla.jsx'
 
 /**
  * Aviso de Privacidad — cumple LFPDPPP MX (artículos 8 y 16) e
@@ -11,8 +12,8 @@ import { Link } from 'react-router-dom'
  */
 export default function Privacidad() {
   return (
-    <main className="legal-page">
-      <Link to="/" className="back-link">← Volver al inicio</Link>
+    <Pantalla fondo="crema" className="legal-page">
+      <Link to="/" className="volver">Volver al inicio</Link>
       <article>
         <h1>Aviso de Privacidad</h1>
         <p className="muted small">Última actualización: 30 de diciembre de 2026</p>
@@ -48,8 +49,9 @@ export default function Privacidad() {
             <li>
               <strong>Datos del vehículo que escaneas</strong>: placa,
               VIN/NIV, foto de la placa, foto del VIN, listing URL del
-              anuncio. Estos NO son datos personales tuyos sino del
-              vehículo en cuestión.
+              anuncio y el texto del anuncio que pegues. Estos NO son datos
+              personales tuyos sino del vehículo en cuestión. El texto lo
+              revisamos al momento y sólo lo guardamos si pides el reporte.
             </li>
             <li>
               <strong>Datos del CFDI</strong> (si subes factura): folio
@@ -128,8 +130,9 @@ export default function Privacidad() {
           <ul>
             <li>
               <strong>Mercado Pago</strong> (procesamiento de pagos):
-              email del comprador, monto, IP. No incluye datos del
-              vehículo. Su política:{' '}
+              email del comprador, monto, IP y, para el recibo, la marca,
+              el modelo y el año del auto. Nunca la placa ni el NIV. Su
+              política:{' '}
               <a href="https://www.mercadopago.com.mx/privacidad" target="_blank" rel="noreferrer">
                 mercadopago.com.mx/privacidad
               </a>
@@ -273,6 +276,13 @@ export default function Privacidad() {
               preferencia de tema dark/light.
             </li>
             <li>
+              <strong>verificarro_autos_v1</strong> (localStorage): los
+              autos que revisas, con lo que juntaste de cada uno (anuncio,
+              placa, NIV, datos de la factura y tus respuestas). Se queda en
+              tu teléfono; nos llega sólo cuando pides el reporte. Lo borras
+              en Cuenta, o borrando los datos del sitio.
+            </li>
+            <li>
               <strong>verificarro_polling_*</strong> (localStorage): la
               llave de tu pago. Con ella ves tu reporte al regresar de
               Mercado Pago, lo vuelves a abrir y descargas el PDF en ese
@@ -338,6 +348,6 @@ export default function Privacidad() {
           <Link to="/terminos">Ver Términos y Condiciones →</Link>
         </p>
       </article>
-    </main>
+    </Pantalla>
   )
 }

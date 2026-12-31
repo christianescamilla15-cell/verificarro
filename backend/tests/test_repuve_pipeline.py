@@ -4,9 +4,12 @@ Estos tests evitan tocar Playwright: usan `repuve_manual` directo en la
 request para validar el wiring de `_resolve_repuve`.
 """
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+
+pytestmark = pytest.mark.usefixtures("sin_mercado")
 
 
 def _payload(**extras) -> dict:

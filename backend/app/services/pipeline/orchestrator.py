@@ -24,6 +24,7 @@ from app.models.report import (
     DescriptionFinding,
     PriceEstimate,
     Report,
+    RepuveResult,
     RiskLevel,
 )
 from app.services.gob_mx_links import build_consultation_links
@@ -40,6 +41,8 @@ from app.services.pipeline.invoice import (
 from app.services.pipeline.mappers import (
     build_consultation_links_models,
     maybe_run_vin_check,
+    seller_is_visible,
+    unreviewed_parts,
 )
 from app.services.pipeline.steps import (
     resolve_cross_listings,
@@ -54,7 +57,7 @@ logger = logging.getLogger(__name__)
 
 
 async def run_preview_pipeline(
-    plate: str | None = None, vin: str | None = None
+    plate: str | None = None, vin: str | None = None, *, known_repuve: RepuveResult | None = None,
 ) -> Report:
     """Pipeline ligero para el scan-first flow.
 
@@ -70,7 +73,8 @@ async def run_preview_pipeline(
     if not plate and not vin:
         raise ValueError("Se requiere placa o VIN para el preview")
 
-    repuve_result = await run_repuve_preview(plate=plate, vin=vin)
+    # Si el comprador ya subió su captura, no se vuelve a preguntar.
+    repuve_result = known_repuve or await run_repuve_preview(plate=plate, vin=vin)
 
     # Para el preview gratis incluimos los links de auto-verificación —
     # alto valor inmediato sin requerir saber la ubicación del auto.
@@ -139,7 +143,7 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
     )
 
     description_findings = description_analyzer.analyze(listing.description)
-    seller_findings = seller_analyzer.analyze(listing)
+    seller_findings = seller_analyzer.analyze(listing) if seller_is_visible(listing) else []
     vin_check = await maybe_run_vin_check(req, listing, repuve)
     consultation_links = build_consultation_links_models(req, listing)
     invoice_data = await build_invoice_data_with_verification(req)
@@ -173,7 +177,7 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
         listing=listing,
         repuve=repuve,
         price=price,
-        photo_findings=photo_findings,
+        photo_findings=photo_findings or [],
         exif_findings=exif_findings,
         description_findings=description_findings,
         seller_findings=seller_findings,
@@ -182,5 +186,9 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
         cross_listings=cross_listings,
         invoice=invoice_data,
         questions_for_seller=build_questions_for_seller(invoice_data),
+        niv_auto=req.niv_auto,
     )
-    return scoring.populate(report)
+    report.sin_revisar = unreviewed_parts(
+        report, has_link=req.url is not None, photos_reviewed=photo_findings is not None,
+    )
+    return scoring.populate_for_delivery(report)

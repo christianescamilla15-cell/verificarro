@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 from playwright.sync_api import expect, sync_playwright
-from test_factura import CELULAR, _hoja, _sin_desborde
+from test_factura import CELULAR, _guardar_y_pedir, _hoja, _sin_desborde
 
 FOLIO, RFC = "11111111-2222-3333-4444-555555555555", "XAXX010101000"
 QR = f"https://verificacfdi.facturaelectronica.sat.gob.mx/default.aspx?id={FOLIO}&re={RFC}&rr={RFC}&tt=185000.00&fe=AAAAAA=="
@@ -37,7 +37,7 @@ def recorrer(sitio: str, carpeta: Path) -> None:
         try:
             page.goto(f"{sitio}/?escanear=1")
             page.get_by_role("button", name=re.compile("abrir cámara", re.I)).click()
-            expect(page.get_by_text("Detectamos una factura del auto")).to_be_visible(timeout=ESPERA_MS)
+            expect(page.get_by_text("Leímos la factura")).to_be_visible(timeout=ESPERA_MS)
             for dato in (FOLIO, "$185,000.00 MXN"):
                 expect(page.get_by_text(dato, exact=True)).to_be_visible()
             print("  ok    la cámara leyó el QR y el servidor devolvió los datos exactos")
@@ -46,16 +46,10 @@ def recorrer(sitio: str, carpeta: Path) -> None:
             expect(page.get_by_text("19XFC2F58JE000001")).to_be_visible()
             print("  ok    la IA leyó de la hoja la marca, el modelo, el año y el NIV")
 
-            page.get_by_role("button", name=re.compile("ahora escanea la placa", re.I)).click()
-            page.get_by_role("button", name=re.compile("ingresar placa manualmente", re.I)).click()
-            page.locator(".manual-form input[type=text]").fill("ABC123D")
-            page.locator(".manual-form button[type=submit]").click()
-            page.wait_for_url(re.compile("/preview/"), timeout=ESPERA_MS)
-            page.get_by_role("button", name=re.compile("desbloquear", re.I)).first.click()
-            expect(page.get_by_text("Ya tenemos tu factura")).to_be_visible()
+            _guardar_y_pedir(page)
             _sin_desborde(page)
             page.screenshot(path=str(carpeta / "real_2_pago.png"), animations="disabled")
-            print("  ok    la placa se consultó y la factura llegó a la pantalla de pago")
+            print("  ok    la factura y la placa quedaron en el mismo auto y llegaron a la pantalla de pago")
 
             faltas = {e["errorId"] for e in contexto.new_cdp_session(page).send("Page.getInstallabilityErrors")
                       ["installabilityErrors"]} - {"in-incognito"}

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import Pantalla from '../components/Pantalla.jsx'
 
 /**
  * Términos y Condiciones — define el alcance del servicio,
@@ -12,8 +13,8 @@ import { Link } from 'react-router-dom'
  */
 export default function Terminos() {
   return (
-    <main className="legal-page">
-      <Link to="/" className="back-link">← Volver al inicio</Link>
+    <Pantalla fondo="crema" className="legal-page">
+      <Link to="/" className="volver">Volver al inicio</Link>
       <article>
         <h1>Términos y Condiciones</h1>
         <p className="muted small">Última actualización: 2 de mayo de 2026</p>
@@ -39,9 +40,10 @@ export default function Terminos() {
           <p><strong>Verificarro ES</strong>:</p>
           <ul>
             <li>
-              Un servicio que consulta fuentes públicas (REPUVE,
-              NHTSA, SAT) y analiza información del anuncio que tú nos
-              proporcionas (URL de Mercado Libre, fotos, etc.).
+              Un servicio que reúne información de fuentes públicas (el
+              SAT y la NHTSA, que consultamos nosotros, y REPUVE, que
+              consultas tú y nos compartes) y analiza el anuncio que nos
+              proporcionas (su texto o su liga de Mercado Libre).
             </li>
             <li>
               Un agregador de señales de riesgo basado en datos
@@ -319,6 +321,6 @@ export default function Terminos() {
           <Link to="/privacidad">← Aviso de Privacidad</Link>
         </p>
       </article>
-    </main>
+    </Pantalla>
   )
 }

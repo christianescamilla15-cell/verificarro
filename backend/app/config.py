@@ -150,6 +150,11 @@ class Settings(BaseSettings):
         alias="MP_PENDING_URL",
     )
 
+    # --- REPUVE ---
+    # Intento automático de consulta. Apagado: el portal sólo atiende personas (0 % de éxito medido en mayo-2026) y
+    # hacía esperar 8 segundos cada escaneo. El comprador consulta él mismo y sube su captura.
+    repuve_auto: bool = Field(default=False, alias="REPUVE_AUTO")
+
     # --- Clave de operador ---
     # Abre `POST /api/analyze` (análisis completo sin pago, sólo para soporte). Vacía = la ruta no existe para nadie.
     operator_key: str = Field(default="", alias="OPERATOR_KEY")
