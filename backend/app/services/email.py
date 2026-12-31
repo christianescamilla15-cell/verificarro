@@ -79,7 +79,7 @@ async def send_magic_link_email(to_email: str, magic_link_url: str) -> None:
     msg.add_alternative(html_body, subtype="html")
 
     def _send_sync() -> None:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as server:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as server:
             server.starttls()
             if settings.smtp_user:
                 server.login(settings.smtp_user, settings.smtp_password)
@@ -196,7 +196,7 @@ async def send_report_email(
     )
 
     def _send_sync() -> None:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as server:
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as server:
             server.starttls()
             if settings.smtp_user:
                 server.login(settings.smtp_user, settings.smtp_password)

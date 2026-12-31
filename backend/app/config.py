@@ -1,4 +1,5 @@
 from functools import lru_cache
+from urllib.parse import parse_qsl, urlencode
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -118,13 +119,21 @@ class Settings(BaseSettings):
         Render entrega `DATABASE_URL=postgres://...` (legacy heroku-style).
         SQLAlchemy 2.0 + asyncpg necesita `postgresql+asyncpg://...`.
         Esta property hace la traducción transparente.
+
+        Neon entrega `postgresql://...-pooler.../db?sslmode=require&channel_binding=require`: asyncpg lo llama `ssl`, no
+        conoce `channel_binding`, y sus consultas preparadas chocan con la conexión compartida, así que se usa la directa.
         """
         url = self.database_url
-        if url.startswith("postgres://"):
-            return "postgresql+asyncpg://" + url.removeprefix("postgres://")
-        if url.startswith("postgresql://") and "+asyncpg" not in url:
-            return "postgresql+asyncpg://" + url.removeprefix("postgresql://")
-        return url
+        if not url.startswith(("postgres://", "postgresql://", "postgresql+asyncpg://")):
+            return url
+        address, _, query = url.partition("://")[2].partition("?")
+        if ".neon.tech" in address:
+            address = address.replace("-pooler.", ".", 1)
+        options = dict(parse_qsl(query))
+        options.pop("channel_binding", None)
+        if mode := options.pop("sslmode", None):
+            options["ssl"] = mode
+        return f"postgresql+asyncpg://{address}" + (f"?{urlencode(options)}" if options else "")
 
     @property
     def database_url_sync(self) -> str:

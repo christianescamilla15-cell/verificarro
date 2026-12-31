@@ -8,12 +8,8 @@
 #    en el dashboard (ANTHROPIC_API_KEY, MP_*, JWT_SECRET, SMTP_*).
 # 5. Si actualizas envs sensitivos, Render reinicia automáticamente.
 
-databases:
-  - name: verificarro-db
-    databaseName: verificarro
-    user: verificarro
-    plan: basic_256mb # $6/mo, reemplaza al legacy `starter` (deprecado 2026)
-    region: oregon
+# La base vive en Neon (plan gratis, sin vencimiento): la gratuita de Render se borra a los 30 días. `verificarro-db`, la
+# anterior, ya no se declara aquí; quitarla de este archivo no la borra.
 
 services:
   - type: web
@@ -28,7 +24,8 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     region: oregon
-    plan: starter # $7/mo, 512MB RAM, 0.5 CPU
+    # Gratis: 0.1 CPU, 512 MB; se duerme a los 15 min y despierta en ~1 min. Para volver a pagar: `plan: starter`.
+    plan: free
     healthCheckPath: /health
     autoDeploy: true # cada push a main dispara deploy
     # Legacy python runtime (mantenido como referencia, NO activo):
@@ -47,11 +44,9 @@ services:
       - key: CORS_ORIGINS
         value: https://verificarro.vercel.app,https://verificarro.mx,https://www.verificarro.mx
 
-      # --- Database (auto-sync desde el database recurso) ---
+      # --- Database (cadena de conexión de Neon) ---
       - key: DATABASE_URL
-        fromDatabase:
-          name: verificarro-db
-          property: connectionString
+        sync: false
 
       # --- Anthropic (la app degrada limpio si falta — fotos quedan sin analizar) ---
       - key: ANTHROPIC_API_KEY
@@ -89,7 +84,7 @@ services:
       - key: SMTP_HOST
         sync: false # ej. smtp.sendgrid.net
       - key: SMTP_PORT
-        value: "587"
+        value: "2525" # el plan gratis de Render bloquea 25, 465 y 587; SendGrid también atiende en 2525
       - key: SMTP_USER
         sync: false # 'apikey' para SendGrid
       - key: SMTP_PASSWORD

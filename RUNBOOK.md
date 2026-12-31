@@ -5,8 +5,8 @@ la arquitectura de despliegue, en [`docs/arquitectura/README.md`](docs/arquitect
 
 | Pieza | Plataforma | Recurso | Disparador |
 |---|---|---|---|
-| API FastAPI | Render · Docker (`backend/Dockerfile`, imagen base de Playwright) | servicio web `verificarro-api` (Oregón, plan Starter), `healthCheckPath: /health` | `autoDeploy: true` en `render.yaml`: cada push a la rama conectada (`master`) |
-| PostgreSQL | Render | `verificarro-db` (`basic_256mb`) | Blueprint; las migraciones corren al arrancar el contenedor (`alembic upgrade head && uvicorn ...`) |
+| API FastAPI | Render · Docker (`backend/Dockerfile`, imagen base de Playwright) | servicio web `verificarro-api` (Oregón, plan gratis: se duerme a los 15 min), `healthCheckPath: /health` | `autoDeploy: true` en `render.yaml`: cada push a la rama conectada (`master`) |
+| PostgreSQL | Neon (plan gratis) | la de `DATABASE_URL`; la anterior era `verificarro-db` en Render | Las migraciones corren al arrancar el contenedor (`alembic upgrade head && uvicorn ...`) |
 | Front | Vercel · Vite (`frontend/vercel.json`, Root Directory `frontend`) | proyecto `verificarro` (verificarro.vercel.app, verificarro.mx) | Integración Git de Vercel en cada push; respaldo manual `cd frontend && vercel --prod` |
 | scraper-mx (opcional) | VPS con IP de México · Docker (`backend/scraper-mx.Dockerfile`) | contenedor `verificarro-scraper-mx`, puerto 8080 | Manual (`docker build` + `docker run`, comandos en el encabezado del Dockerfile) |
 
@@ -40,7 +40,7 @@ los checks requeridos; no se cambió en esta rama porque altera producción y ne
 3. **Base de datos:** el rollback de Render NO revierte migraciones. Si la versión anterior no es compatible
    con el esquema nuevo: Render → *Shell* → `alembic downgrade -1` (las migraciones del repo traen
    `downgrade`; la de cifrado de PII descifra al bajar). Antes, respaldo: `pg_dump` desde la cadena de
-   conexión externa de `verificarro-db`.
+   conexión de la base (Neon).
 4. `herramientas/humo.sh` sobre la versión restaurada.
 
 El ensayo de la reversa (fecha y evidencia) queda pendiente: requiere acceso a los paneles de Render y Vercel.

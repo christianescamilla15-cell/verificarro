@@ -24,7 +24,8 @@ _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 def create_engine_for_url(url: str, *, echo: bool = False) -> AsyncEngine:
     """Crea un engine async para `url`. Útil para tests."""
-    return create_async_engine(url, echo=echo, future=True)
+    # `pool_pre_ping`: una base gratuita se duerme y cierra la conexión guardada; se comprueba antes de usarla.
+    return create_async_engine(url, echo=echo, future=True, pool_pre_ping=True)
 
 
 def get_engine() -> AsyncEngine:

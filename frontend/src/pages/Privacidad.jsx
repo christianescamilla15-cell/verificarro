@@ -154,7 +154,7 @@ export default function Privacidad() {
               </a>
             </li>
             <li>
-              <strong>Render</strong> (hosting backend) y{' '}
+              <strong>Render</strong> (hosting backend), <strong>Neon</strong> (base de datos) y{' '}
               <strong>Vercel</strong> (hosting frontend): datos en
               tránsito y at-rest en los servidores donde corre la
               aplicación.

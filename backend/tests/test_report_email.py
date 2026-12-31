@@ -47,7 +47,7 @@ async def test_prod_mode_calls_smtp(monkeypatch) -> None:
     captured = {"called": False, "msg": None}
 
     class _MockSMTP:
-        def __init__(self, host, port):
+        def __init__(self, host, port, timeout):
             captured["host"] = host
             captured["port"] = port
         def __enter__(self):
@@ -86,7 +86,7 @@ async def test_smtp_failure_does_not_raise(monkeypatch) -> None:
     monkeypatch.setenv("SMTP_HOST", "smtp.resend.com")
 
     class _BrokenSMTP:
-        def __init__(self, *args):
+        def __init__(self, *args, timeout):
             pass
         def __enter__(self):
             return self
