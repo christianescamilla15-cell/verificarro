@@ -88,3 +88,19 @@ def test_non_production_does_not_require_secrets(monkeypatch) -> None:
         FERNET_KEY="", MP_WEBHOOK_SECRET="",
     )
     assert s.is_production is False
+
+
+@pytest.mark.parametrize(
+    ("cadena", "esperada"),
+    [
+        ("postgres://u:c@dpg-1/verificarro", "postgresql+asyncpg://u:c@dpg-1/verificarro"),
+        # Como la copia Neon: conexión compartida y opciones que asyncpg no conoce.
+        (
+            "postgresql://u:c@ep-x-1-pooler.us-west-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
+            "postgresql+asyncpg://u:c@ep-x-1.us-west-2.aws.neon.tech/neondb?ssl=require",
+        ),
+        ("sqlite+aiosqlite:///./x.db", "sqlite+aiosqlite:///./x.db"),
+    ],
+)
+def test_la_cadena_de_conexion_se_acepta_como_la_entrega_cada_proveedor(cadena: str, esperada: str) -> None:
+    assert Settings(DATABASE_URL=cadena, _env_file=None).database_url_async == esperada

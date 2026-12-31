@@ -115,7 +115,7 @@ completo) cuando el pago está en `paid`; `unlocked` no vuelve a correr el pipel
 | Pieza | Dónde | Cómo se publica |
 |---|---|---|
 | API | Render, servicio web `verificarro-api` (Docker, `backend/Dockerfile`) | `render.yaml` (Blueprint) con `autoDeploy` en cada push a la rama conectada |
-| PostgreSQL | Render, `verificarro-db` | Blueprint; migraciones `alembic upgrade head` al arrancar el contenedor |
+| PostgreSQL | Neon | `DATABASE_URL`; migraciones `alembic upgrade head` al arrancar el contenedor |
 | Front | Vercel, raíz `frontend/` (`vercel.json`) | Integración Git de Vercel; también `vercel --prod` manual |
 | scraper-mx | VPS con IP de México (`backend/scraper-mx.Dockerfile`) | `docker run` manual; opcional |
 | Extensión | Chrome (carga sin empaquetar) | Manual; no publicada en la tienda |
