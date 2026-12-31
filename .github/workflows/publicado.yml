@@ -21,7 +21,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: HUMO_COMMIT="${GITHUB_SHA::7}" herramientas/humo.sh https://verificarro-api.onrender.com https://verificarro.mx
+      # A mano (workflow_dispatch) revisa lo que esté en línea, sin esperar una versión.
+      - run: |
+          [ "$GITHUB_EVENT_NAME" = push ] && export HUMO_COMMIT="${GITHUB_SHA::7}"
+          herramientas/humo.sh https://verificarro-api.onrender.com https://verificarro.mx
 
   recorrido:
     name: recorrido en el sitio real
