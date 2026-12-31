@@ -1,25 +1,24 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  X, Camera, Image as ImageIcon, Keyboard, ScanLine,
-  AlertTriangle, ArrowLeft, RefreshCcw, Send, FileText, CheckCircle2,
+  X, Camera, Image as ImageIcon, ScanLine, AlertTriangle, RefreshCcw, CheckCircle2,
 } from 'lucide-react'
 import { api } from '../lib/api.js'
+import { prepararFoto } from '../lib/foto.js'
 import { leerQrDeFactura } from '../lib/leerQr.js'
+import { faltaDelNiv, limpiar, placaValida } from '../lib/niv.js'
 import { pesos } from '../lib/pesos.js'
 import { useModalA11y } from '../hooks/useModalA11y.js'
 import { analyzeFrame, extractLuma } from '../lib/frameAnalyzer.js'
-import { registrar } from '../lib/seguimiento.js'
 import Spinner from './Spinner.jsx'
 
 /**
- * Modal con tres modalidades para capturar la placa o VIN:
+ * Pide la placa (o el NIV) o la factura: escrita, con la cámara o con una foto guardada.
  *
- * 1. Cámara → auto-detect cuando frame está listo → OCR con Claude visión
- * 2. Subir foto desde galería → mismo OCR
- * 3. Tipear placa o VIN manualmente (fallback sin cámara)
+ * - `modo="placa"`: lo primero es escribirla; no sale a la red. Con foto la lee la IA.
+ * - `modo="factura"`: la cámara busca el código QR, que se lee en el teléfono.
  *
- * Tras éxito, llama `onResult({report_id, plate, score, risk_level, summary})`.
- * El padre redirige a `/preview/{report_id}`.
+ * En los dos modos se reconoce lo que aparezca: la placa o el NIV salen por `onResult({plate, vin})` y la factura por
+ * `onFactura(datos)`.
  *
  * ### Auto-capture inteligente (TIER 1 — heurísticas client-side)
  *
@@ -44,9 +43,12 @@ const ANALYZE_H = 240
 
 const QR_POLL_MS = 250
 
+const PISTA = { placa: 'Acerca la placa al recuadro', factura: 'Apunta al código QR' }
+
 const seRevisaEnElSat = (f) => Boolean(f?.folio_fiscal_uuid && f.rfc_emisor && f.rfc_receptor && f.total)
 
-export default function PlateScanner({ onResult, onClose }) {
+export default function PlateScanner({ modo = 'placa', onResult, onFactura, onClose }) {
+  const esFactura = modo === 'factura'
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -69,16 +71,16 @@ export default function PlateScanner({ onResult, onClose }) {
   // MOD-028: ESC + focus trap + restore focus.
   useModalA11y(modalRef, onClose)
   const [stage, setStage] = useState('mode')
-  // mode | camera | scanning | invoice_detected | manual | error
+  // mode | camera | scanning | invoice_detected | error
   const [error, setError] = useState(null)
+  const [detalle, setDetalle] = useState('') // para diagnosticar; la persona sólo ve `error`
   const [cameraError, setCameraError] = useState(null)
-  const [manualPlate, setManualPlate] = useState('')
-  const [manualVin, setManualVin] = useState('')
-  const [manualKind, setManualKind] = useState('plate')
+  const [escrito, setEscrito] = useState('')
+  const [conNiv, setConNiv] = useState(false)
   const [captureAttempt, setCaptureAttempt] = useState(0)
   // Auto-capture inteligente — hint que se muestra al usuario sobre
   // qué falta para que el frame esté listo (luz, foco, posición, etc.)
-  const [autoHint, setAutoHint] = useState('Posiciona el documento')
+  const [autoHint, setAutoHint] = useState(PISTA[modo])
   const [autoReady, setAutoReady] = useState(false)
   // Smart scanner: cuando detecta factura, almacenamos los datos
   // extraídos y mostramos un panel especial pidiendo placa/VIN.
@@ -109,7 +111,6 @@ export default function PlateScanner({ onResult, onClose }) {
   }
 
   useEffect(() => {
-    registrar('inicio')
     return () => {
       autoCaptureCancelRef.current = true
       stopStream()
@@ -121,7 +122,7 @@ export default function PlateScanner({ onResult, onClose }) {
     setError(null)
     autoCaptureCancelRef.current = false
     setCaptureAttempt(0)
-    setAutoHint('Posiciona el documento')
+    setAutoHint(PISTA[modo])
     setAutoReady(false)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -286,7 +287,7 @@ export default function PlateScanner({ onResult, onClose }) {
     readyStreakRef.current = 0
     setAutoReady(false)
     if (detectedType === 'none') {
-      setAutoHint('No veo placa/VIN/factura — reposiciona')
+      setAutoHint(PISTA[modo])
     } else {
       setAutoHint('Acerca el documento al centro')
     }
@@ -328,15 +329,10 @@ export default function PlateScanner({ onResult, onClose }) {
     }
 
     if (!autoCaptureCancelRef.current) {
-      const errorsDetail = attemptErrorsRef.current
-        .map((e, i) => `Intento ${i + 1}: ${e.status || 'red'} — ${e.message}`)
-        .join(' | ')
-      setError(
-        'No pudimos leer la placa después de 3 intentos. ' +
-        'Tips: acerca la cámara hasta que la placa llene el cuadro, ' +
-        'evita reflejos, mantén el celular paralelo a la placa.\n\n' +
-        `Detalle técnico: ${errorsDetail}`
-      )
+      setDetalle(attemptErrorsRef.current.map((e, i) => `Intento ${i + 1}: ${e.status || 'red'} — ${e.message}`).join(' | '))
+      setError(esFactura
+        ? 'No encontramos el código QR. Acércate hasta que llene la mitad de la pantalla y evita reflejos.'
+        : 'No pudimos leerla. Acércate hasta que la placa llene el recuadro, sin reflejos, o escríbela.')
       setStage('error')
       stopStream()
     }
@@ -410,24 +406,18 @@ export default function PlateScanner({ onResult, onClose }) {
     const file = e.target.files?.[0]
     if (!file) return
     setError(null)
-    const reader = new FileReader()
-    reader.onload = async () => {
-      const dataUrl = reader.result
-      const base64 = String(dataUrl).split(',')[1]
-      const mediaType = file.type === 'image/png' ? 'image/png'
-        : file.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
-      await mandarFoto({ image_base64: base64, media_type: mediaType })
-    }
-    reader.readAsDataURL(file)
+    e.target.value = '' // para poder elegir otra vez la misma foto
+    setStage('scanning')
+    await mandarFoto(await prepararFoto(file))
   }
 
   async function mandarFoto(cuerpo) {
     setStage('scanning')
     const res = await api.post('/api/scan/plate', conFactura(cuerpo))
     if (!res.ok) {
-      // Mostrar detalle tecnico para diagnosticar OCR fallido
       const sizeKb = Math.round(cuerpo.image_base64.length * 3 / 4 / 1024)
-      setError(`[HTTP ${res.status || 'red'}] ${res.error || 'sin detail'} (img ${sizeKb}KB, ${cuerpo.media_type})`)
+      setDetalle(`[HTTP ${res.status || 'red'}] img ${sizeKb}KB, ${cuerpo.media_type}`)
+      setError(res.error || 'No pudimos leer la foto. Intenta otra vez.')
       setStage('error')
       return
     }
@@ -440,38 +430,13 @@ export default function PlateScanner({ onResult, onClose }) {
     onResult(res.data)
   }
 
-  async function submitManual(e) {
+  function submitManual(e) {
     e.preventDefault()
-    setError(null)
-    if (manualKind === 'plate') {
-      const cleaned = manualPlate.toUpperCase().replace(/[^A-Z0-9]/g, '')
-      if (cleaned.length < 5 || cleaned.length > 7) {
-        setError('La placa debe tener entre 5 y 7 caracteres alfanuméricos.')
-        return
-      }
-      setStage('scanning')
-      const res = await api.post('/api/scan/plate', conFactura({ manual_plate: cleaned }))
-      if (!res.ok) {
-        setError(res.error || 'No pudimos consultar la placa')
-        setStage('manual')
-        return
-      }
-      onResult(res.data)
-    } else {
-      const cleaned = manualVin.toUpperCase().replace(/[^A-Z0-9]/g, '')
-      if (cleaned.length !== 17) {
-        setError('El VIN debe tener exactamente 17 caracteres alfanuméricos.')
-        return
-      }
-      setStage('scanning')
-      const res = await api.post('/api/scan/plate', conFactura({ manual_vin: cleaned }))
-      if (!res.ok) {
-        setError(res.error || 'No pudimos consultar el VIN')
-        setStage('manual')
-        return
-      }
-      onResult(res.data)
-    }
+    const valor = limpiar(escrito)
+    const falta = conNiv ? faltaDelNiv(valor)
+      : placaValida(valor) ? null : 'La placa lleva de 5 a 7 letras y números.'
+    setError(falta)
+    if (!falta) onResult(conNiv ? { vin: valor } : { plate: valor })
   }
 
   return (
@@ -484,7 +449,7 @@ export default function PlateScanner({ onResult, onClose }) {
     >
       <div className="vin-scanner" ref={modalRef} onClick={(e) => e.stopPropagation()}>
         <div className="vin-scanner-header">
-          <h2 id="plate-scanner-title"><ScanLine size={20} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />{stage === 'invoice_detected' ? 'Factura del auto' : 'Escanear placa'}</h2>
+          <h2 id="plate-scanner-title"><ScanLine size={20} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />{esFactura || stage === 'invoice_detected' ? 'Factura del auto' : 'Placa del auto'}</h2>
           <button onClick={handleOverlayClick} className="close-btn" aria-label="Cerrar">
             <X size={22} />
           </button>
@@ -492,38 +457,44 @@ export default function PlateScanner({ onResult, onClose }) {
 
         {stage === 'mode' && (
           <div className="scan-modes">
-            <p className="muted">
-              {invoiceData
-                ? 'Factura lista. Ahora la placa o el NIV del auto.'
-                : '¿Tienes la factura? Empieza por su código QR: le preguntamos al SAT si es real. Si no, ve directo a la placa.'}
-            </p>
-            <button onClick={openCamera} className="primary big">
+            {esFactura ? (
+              <p className="muted">
+                Busca el código QR de la factura: con él sabemos los datos exactos. Si la tienes en PDF, tómale captura y súbela.
+              </p>
+            ) : (
+              <form onSubmit={submitManual} className="manual-form" noValidate>
+                <label>
+                  {conNiv ? 'NIV (17 letras y números)' : 'Escribe la placa'}
+                  <input
+                    type="text" className="campo-placa" maxLength={conNiv ? 24 : 10} value={escrito}
+                    onChange={(e) => { setEscrito(e.target.value.toUpperCase()); setError(null) }}
+                    placeholder={conNiv ? '3VWFE21C04M000001' : 'ABC123D'}
+                    autoComplete="off" autoCapitalize="characters" spellCheck={false}
+                    aria-invalid={Boolean(error)} autoFocus
+                  />
+                </label>
+                {error && <p className="error" role="alert"><AlertTriangle size={16} /> {error}</p>}
+                <button type="submit" className="primary big">Seguir</button>
+                <button type="button" className="link-button" onClick={() => { setConNiv(!conNiv); setEscrito(''); setError(null) }}>
+                  {conNiv ? 'Mejor la placa' : 'No tengo la placa, tengo el NIV'}
+                </button>
+              </form>
+            )}
+            <button onClick={openCamera} className={esFactura ? 'primary big' : 'secondary big'}>
               <Camera size={20} strokeWidth={2.2} />
-              Abrir cámara
+              {esFactura ? 'Abrir cámara' : 'Escanear con la cámara'}
             </button>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              className="secondary big"
-            >
+            <button onClick={() => fileInputRef.current?.click()} className="secondary big">
               <ImageIcon size={20} strokeWidth={2.2} />
-              Subir foto desde galería
+              Subir una foto
             </button>
-            <button onClick={() => setStage('manual')} className="secondary big">
-              <Keyboard size={20} strokeWidth={2.2} />
-              Ingresar placa manualmente
-            </button>
+            {/* Sin `capture`: con él, Android abre la cámara y no deja elegir de la galería. */}
             <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              onChange={handleFileUpload}
-              style={{ display: 'none' }}
+              ref={fileInputRef} type="file" accept="image/*" onChange={handleFileUpload}
+              aria-label={esFactura ? 'Foto de la factura' : 'Foto de la placa'} style={{ display: 'none' }}
             />
             {cameraError && (
-              <p className="muted small">
-                Cámara no disponible: {cameraError}. Usa galería o ingreso manual.
-              </p>
+              <p className="muted small">No pudimos abrir la cámara. {esFactura ? 'Sube una foto.' : 'Escribe la placa o sube una foto.'}</p>
             )}
           </div>
         )}
@@ -531,8 +502,7 @@ export default function PlateScanner({ onResult, onClose }) {
         {stage === 'camera' && (
           <>
             <p className="muted">
-              Encuadra el documento dentro del marco — captura automática
-              cuando detectemos que está bien.
+              {esFactura ? 'Apunta al código QR de la factura. Se lee solo.' : 'Pon la placa dentro del recuadro. Se lee sola.'}
               {captureAttempt > 0 && ` · Intento ${captureAttempt}/${AUTO_CAPTURE_MAX_ATTEMPTS}`}
             </p>
             <div className="camera-preview">
@@ -549,20 +519,20 @@ export default function PlateScanner({ onResult, onClose }) {
               </div>
             </div>
             <p className="muted small" style={{ textAlign: 'center', marginTop: 8 }}>
-              Click fuera de este recuadro para cerrar
+              Toca fuera de este recuadro para cerrar
             </p>
           </>
         )}
 
         {stage === 'scanning' && (
-          <Spinner message="Leyendo con IA y consultando REPUVE… (~5-15 segundos)" />
+          <Spinner message="Leyendo la foto… tarda unos segundos" />
         )}
 
         {stage === 'invoice_detected' && (
           <div className="invoice-detected">
             <div className="invoice-detected-banner">
               <CheckCircle2 size={22} />
-              <strong>Detectamos una factura del auto</strong>
+              <strong>Leímos la factura</strong>
             </div>
             <p className="muted">
               {invoiceData?.leido_de === 'qr'
@@ -611,7 +581,7 @@ export default function PlateScanner({ onResult, onClose }) {
             </div>
             <p className="muted small">
               {seRevisaEnElSat(invoiceData)
-                ? 'En el reporte completo te decimos qué contestó el SAT: vigente, cancelada, con datos cambiados o inexistente.'
+                ? 'Con estos datos ya se le puede preguntar al SAT si la factura es válida.'
                 : 'Para preguntarle al SAT hacen falta el folio, los dos RFC y el total. Acércate al código QR: ahí vienen todos.'}
             </p>
             {invoiceData?.leido_de === 'qr' && !invoiceData.marca && !invoiceData.niv && (
@@ -624,8 +594,8 @@ export default function PlateScanner({ onResult, onClose }) {
               aria-label="Foto de la factura completa" style={{ display: 'none' }}
             />
             <div className="actions">
-              <button onClick={() => setStage('mode')} className="primary">
-                <Camera size={18} /> Ahora escanea la placa o el NIV
+              <button onClick={() => onFactura(invoiceData)} className="primary">
+                <CheckCircle2 size={18} /> Guardar y seguir
               </button>
               {invoiceData?.leido_de === 'qr' && !invoiceData.marca && !invoiceData.niv && (
                 <button onClick={() => archivoFacturaRef.current?.click()} className="secondary">
@@ -641,78 +611,17 @@ export default function PlateScanner({ onResult, onClose }) {
           </div>
         )}
 
-        {stage === 'manual' && (
-          <form onSubmit={submitManual} className="manual-form">
-            <div className="manual-kind-toggle">
-              <label className={manualKind === 'plate' ? 'active' : ''}>
-                <input
-                  type="radio" name="kind" value="plate"
-                  checked={manualKind === 'plate'}
-                  onChange={() => setManualKind('plate')}
-                />
-                Placa
-              </label>
-              <label className={manualKind === 'vin' ? 'active' : ''}>
-                <input
-                  type="radio" name="kind" value="vin"
-                  checked={manualKind === 'vin'}
-                  onChange={() => setManualKind('vin')}
-                />
-                NIV (VIN)
-              </label>
-            </div>
-            {manualKind === 'plate' ? (
-              <label>
-                Placa (5-7 caracteres alfanuméricos)
-                <input
-                  type="text" maxLength={10}
-                  value={manualPlate}
-                  onChange={(e) => setManualPlate(e.target.value.toUpperCase())}
-                  placeholder="ABC123D"
-                  autoFocus
-                />
-              </label>
-            ) : (
-              <label>
-                NIV / VIN (17 caracteres alfanuméricos)
-                <input
-                  type="text" maxLength={20}
-                  value={manualVin}
-                  onChange={(e) => setManualVin(e.target.value.toUpperCase())}
-                  placeholder="3VWFE21C04M000001"
-                  autoFocus
-                />
-              </label>
-            )}
-            <div className="actions">
-              <button type="button" onClick={() => setStage('mode')} className="secondary">
-                <ArrowLeft size={18} /> Volver
-              </button>
-              <button type="submit" className="primary">
-                <Send size={18} /> Verificar
-              </button>
-            </div>
-            {error && (
-              <p className="error">
-                <AlertTriangle size={16} /> {error}
-              </p>
-            )}
-          </form>
-        )}
-
         {stage === 'error' && (
           <div className="error-box">
-            <p className="error">
+            <p className="error" role="alert">
               <AlertTriangle size={18} /> {error}
             </p>
             <div className="actions">
-              <button onClick={() => setStage('mode')} className="secondary">
-                <RefreshCcw size={18} /> Re-intentar
-              </button>
-              <button onClick={() => setStage('manual')} className="primary">
-                <Keyboard size={18} /> Ingresar manualmente
+              <button onClick={() => { setError(null); setStage('mode') }} className="primary">
+                <RefreshCcw size={18} /> {esFactura ? 'Intentar otra vez' : 'Escribirla o intentar otra vez'}
               </button>
             </div>
+            {detalle && <details className="muted small"><summary>Detalle técnico</summary>{detalle}</details>}
           </div>
         )}
 

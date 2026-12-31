@@ -1,8 +1,11 @@
 from unittest.mock import AsyncMock, patch
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+
+pytestmark = pytest.mark.usefixtures("sin_mercado")
 
 
 def test_analyze_with_manual_listing_clean(clave_operador) -> None:
@@ -13,6 +16,8 @@ def test_analyze_with_manual_listing_clean(clave_operador) -> None:
     client = TestClient(app, headers=clave_operador)
     payload = {
         "source": "facebook",
+        "plate": "ABC123D",
+        "repuve_manual": {"is_stolen": False},
         "manual_listing": {
             "title": "Honda Civic 2018 LX",
             "price_mxn": 230000,

@@ -1,11 +1,13 @@
 import { useState } from 'react'
-import { ExternalLink, Factory, Globe, FileText } from 'lucide-react'
+import { Download, ExternalLink, Fingerprint } from 'lucide-react'
 import { downloadPdf } from '../lib/api.js'
-import { pesos } from '../lib/pesos.js'
+import { nombreDe } from '../lib/expediente.js'
+import { pesos, precio } from '../lib/pesos.js'
 import FindingList from '../components/FindingList.jsx'
 import KVTable from '../components/KVTable.jsx'
 import Retro from '../components/Retro.jsx'
 import ScoreChip from '../components/ScoreChip.jsx'
+import Volver from '../components/Volver.jsx'
 import VinScanner from '../components/VinScanner.jsx'
 
 const RESPUESTA_SAT = {
@@ -14,320 +16,198 @@ const RESPUESTA_SAT = {
   no_coincide: '⚠️ No coincide: el folio existe, pero con otro RFC u otro total',
   no_encontrado: '⚠️ No encontrada: el SAT no tiene ese folio',
 }
-const autoDeLaFactura = (f) => [f.marca, f.modelo, f.ano].filter(Boolean).join(' ')
 const SIN_RESPUESTA_SAT = 'Sin revisar. Consúltala tú, gratis, en verificacfdi.facturaelectronica.sat.gob.mx'
 
+const juntar = (...partes) => partes.filter(Boolean).join(' ')
+/** Sólo los renglones que traen algo: un «—» no le sirve a nadie. */
+const conDato = (filas) => filas.filter(([, valor]) => valor)
+
+const Seccion = ({ titulo, children }) => <section className="report-section"><h2>{titulo}</h2>{children}</section>
+
 /** `pago` = { externalRef, token }: con eso el servidor sabe de qué reporte armar el PDF. */
-export default function ReportView({ reportData, pago }) {
-  const r = reportData
+export default function ReportView({ reportData: r, pago, auto }) {
   const [vinScannerOpen, setVinScannerOpen] = useState(false)
   const [downloading, setDownloading] = useState(false)
+  const [error, setError] = useState(null)
   const [vinResult, setVinResult] = useState(r.vin_check || null)
+  const { listing: anuncio, repuve, price, invoice: factura } = r
 
   async function handleDownload() {
     setDownloading(true)
+    setError(null)
     try {
-      const blob = await downloadPdf(pago)
-      const url = URL.createObjectURL(blob)
+      const url = URL.createObjectURL(await downloadPdf(pago))
       const a = document.createElement('a')
       a.href = url
-      a.download = `verificarro-${r.listing.year || 'reporte'}-${r.score}.pdf`
+      a.download = `verificarro-${anuncio.year || 'reporte'}-${r.score}.pdf`
       document.body.appendChild(a)
       a.click()
       a.remove()
       URL.revokeObjectURL(url)
-    } catch (err) {
-      alert(`No pudimos descargar el PDF: ${err.message}`)
+    } catch {
+      setError('No pudimos descargar el PDF. Intenta otra vez; también te llegó por correo.')
     }
     setDownloading(false)
   }
 
   return (
-    <main className="report-view">
+    <main className="report-view pagina">
+      {auto && <Volver a={`/auto/${auto.id}`}>{nombreDe(auto)}</Volver>}
       <ScoreChip score={r.score} risk={r.risk_level} />
       <p className="report-summary">{r.summary}</p>
+      <button onClick={handleDownload} disabled={downloading} className="primary big ancho">
+        <Download size={18} aria-hidden="true" /> {downloading ? 'Preparando…' : 'Descargar PDF'}
+      </button>
+      {error && <p className="error" role="alert">{error}</p>}
 
-      {/* MOD-031: disclaimer prominente en cada reporte. Cumple
-          requisitos de Términos y Condiciones (limitación de
-          responsabilidad) y reduce riesgo de reclamos por
-          "información incorrecta". */}
-      <aside className="report-disclaimer" role="note">
-        <strong>Importante</strong>: Verificarro proporciona
-        información de fuentes públicas (REPUVE, NHTSA, SAT) y análisis
-        del anuncio. NO garantizamos exactitud absoluta — REPUVE puede
-        estar desactualizado, fotos pueden ser modificadas, descripciones
-        pueden tener errores. La decisión de compra y el riesgo de la
-        transacción son responsabilidad del usuario. Recomendamos
-        siempre verificar el auto en persona y con un mecánico de
-        confianza antes de pagar. Ver{' '}
-        <a href="/terminos" target="_blank" rel="noreferrer">Términos y Condiciones</a>.
-      </aside>
-
-      <div className="report-actions">
-        <button onClick={handleDownload} disabled={downloading} className="primary">
-          {downloading ? 'Generando…' : '📄 Descargar PDF'}
-        </button>
-        <button onClick={() => setVinScannerOpen(true)} className="primary highlight">
-          🔍 Escanear VIN del auto
-        </button>
-      </div>
-
-      {/* CTA persistente para escanear VIN si no se ha hecho */}
-      {!vinResult && (
-        <div className="vin-cta">
-          <strong>🚨 Antes de pagar:</strong> escanea el VIN físico del auto
-          para confirmar que coincide con este anuncio. Detectamos placas
-          clonadas en el momento.
-        </div>
+      {factura && (
+        <Seccion titulo="La factura ante el SAT">
+          <KVTable rows={conDato([
+            ['Qué contestó el SAT', RESPUESTA_SAT[factura.sat_status] || SIN_RESPUESTA_SAT],
+            ['Folio fiscal', factura.folio_fiscal_uuid],
+            ['Folio que escribiste', factura.invoice_number !== factura.folio_fiscal_uuid && factura.invoice_number],
+            ['RFC de quien facturó', factura.rfc_emisor],
+            ['RFC a quien se facturó', factura.rfc_receptor],
+            ['Total', factura.total_mxn && pesos(factura.total_mxn)],
+            ['Auto en la factura', juntar(factura.marca, factura.modelo, factura.ano)],
+            ['NIV en la factura', factura.niv],
+          ])} />
+          {factura.notes && <p className="invoice-notes">{factura.notes}</p>}
+        </Seccion>
       )}
 
-      {vinResult && (
-        <section className="report-section">
-          <h2>Verificación VIN físico</h2>
-          <KVTable rows={[
-            ['Marca decoded', vinResult.decoded.manufacturer || '—'],
-            ['Año decoded', vinResult.decoded.year || '—'],
-            ['País (WMI)', vinResult.decoded.country || '—'],
-            ['¿Coincide con anuncio?', vinResult.matches_listing ? '✅ Sí' : '🚨 NO'],
-          ]} />
+      <Seccion titulo="Reporte de robo (REPUVE)">
+        <KVTable rows={conDato([
+          ['Resultado', repuve.is_stolen === true ? '🚨 Tiene reporte de robo'
+            : repuve.is_stolen === false ? '✅ Sin reporte de robo'
+            : `Sin consultar. ${repuve.error || 'Consúltalo gratis en repuve.gob.mx'}`],
+          ['Situación legal', repuve.has_legal_status === true ? 'Regular' : repuve.has_legal_status === false && '⚠️ Irregular'],
+          ['De dónde salió', repuve.source === 'captura' && 'De la captura que subiste'],
+          ['Placa', repuve.plate], ['NIV', repuve.vin],
+        ])} />
+      </Seccion>
 
-          {vinResult.decoded.nhtsa_found && (
-            <div className="nhtsa-block">
-              <h3>
-                <Factory size={18} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />
-                NHTSA vPIC (datos oficiales fabricante)
-              </h3>
-              <KVTable rows={[
-                ['Make oficial', vinResult.decoded.nhtsa_make || '—'],
-                ['Model oficial', vinResult.decoded.nhtsa_model || '—'],
-                ['Año modelo NHTSA', vinResult.decoded.nhtsa_model_year || '—'],
-                ['Carrocería', vinResult.decoded.nhtsa_body_class || '—'],
-                ['Trim', vinResult.decoded.nhtsa_trim || '—'],
-                ['Cilindros', vinResult.decoded.nhtsa_engine_cylinders || '—'],
-                ['Desplazamiento (L)', vinResult.decoded.nhtsa_engine_displacement_l || '—'],
-                ['Combustible', vinResult.decoded.nhtsa_fuel_type || '—'],
-                ['Transmisión', vinResult.decoded.nhtsa_transmission || '—'],
-                ['Tracción', vinResult.decoded.nhtsa_drive_type || '—'],
-                ['Puertas', vinResult.decoded.nhtsa_doors || '—'],
-                ['Planta de fabricación', [
-                  vinResult.decoded.nhtsa_plant_city,
-                  vinResult.decoded.nhtsa_plant_country,
-                ].filter(Boolean).join(', ') || '—'],
-              ]} />
-            </div>
-          )}
+      <Seccion titulo="Lo que dice el NIV">
+        {vinResult ? (
+          <>
+            <KVTable rows={conDato([
+              ['Marca', vinResult.decoded.nhtsa_make || vinResult.decoded.manufacturer],
+              ['Modelo', vinResult.decoded.nhtsa_model],
+              ['Año', vinResult.decoded.nhtsa_model_year || vinResult.decoded.year],
+              ['¿Es el del anuncio?', vinResult.matches_listing ? '✅ Sí coincide' : '🚨 No coincide'],
+            ])} />
+            {vinResult.alerts.length > 0 && <FindingList title="Por aclarar" findings={vinResult.alerts} getText={(a) => a.message} />}
+            <FichaTecnica decoded={vinResult.decoded} />
+          </>
+        ) : <p className="muted">Todavía no comparas el NIV. Está abajo del parabrisas y en la puerta del conductor.</p>}
+        <button onClick={() => setVinScannerOpen(true)} className="secondary ancho">
+          <Fingerprint size={18} aria-hidden="true" /> {vinResult ? 'Comparar con el NIV del auto' : 'Escanear el NIV del auto'}
+        </button>
+      </Seccion>
 
-          {vinResult.alerts.length > 0 && (
-            <FindingList
-              title="Alertas del VIN"
-              findings={vinResult.alerts}
-              getText={(a) => a.message}
-            />
-          )}
-        </section>
-      )}
+      <Seccion titulo="Precio">
+        {price.fair_price_mxn ? (
+          <KVTable rows={conDato([
+            ['Lo normal', precio(price.fair_price_mxn)],
+            ['La mayoría está entre', price.range_low_mxn && price.range_high_mxn
+              && `${precio(price.range_low_mxn)} y ${precio(price.range_high_mxn)}`],
+            ['Éste está', price.delta_pct != null && (Math.abs(price.delta_pct) < 1 ? 'en lo normal'
+              : `${Math.abs(price.delta_pct).toFixed(0)} % ${price.delta_pct > 0 ? 'más caro' : 'más barato'}`)],
+            ['Autos comparados', price.comparables_count],
+          ])} />
+        ) : <p className="muted">No encontramos suficientes autos iguales para comparar.</p>}
+      </Seccion>
 
-      <section className="report-section">
-        <h2>Datos del anuncio</h2>
-        <KVTable rows={[
-          ['Título', r.listing.title],
-          ['Precio anuncio', r.listing.price_mxn ? `$${r.listing.price_mxn.toLocaleString('es-MX')} MXN` : '—'],
-          ['Marca / Modelo', `${r.listing.make} ${r.listing.model}`.trim() || '—'],
-          ['Año', r.listing.year || '—'],
-          ['Kilómetros', r.listing.kilometers ? `${r.listing.kilometers.toLocaleString('es-MX')} km` : '—'],
-          ['Ubicación', r.listing.location],
-          ['Vendedor', r.listing.seller_name || '—'],
-        ]} />
-      </section>
-
-      <section className="report-section">
-        <h2>REPUVE (gob.mx)</h2>
-        <KVTable rows={[
-          ['Estatus',
-            r.repuve.is_stolen === true ? '🚨 VEHÍCULO ROBADO'
-              : r.repuve.is_stolen === false ? '✅ Sin reportes de robo'
-              : (r.repuve.error || 'No consultado')],
-          ['Placa', r.repuve.plate],
-          ['NIV', r.repuve.vin],
-          ['Situación legal',
-            r.repuve.has_legal_status === true ? 'Regular'
-              : r.repuve.has_legal_status === false ? '⚠️ Irregular'
-              : '—'],
-        ]} />
-      </section>
-
-      <section className="report-section">
-        <h2>Precio justo</h2>
-        {r.price.fair_price_mxn ? (
-          <KVTable rows={[
-            ['Mediana del mercado', `$${r.price.fair_price_mxn.toLocaleString('es-MX')} MXN`],
-            ['Rango p10–p90',
-              r.price.range_low_mxn && r.price.range_high_mxn
-                ? `$${r.price.range_low_mxn.toLocaleString('es-MX')} – $${r.price.range_high_mxn.toLocaleString('es-MX')}`
-                : '—'],
-            ['Delta vs anuncio',
-              r.price.delta_pct != null
-                ? <span className={`delta ${r.price.delta_pct < -10 ? 'negative' : r.price.delta_pct > 10 ? 'positive' : ''}`}>
-                    {r.price.delta_pct >= 0 ? '+' : ''}{r.price.delta_pct.toFixed(1)}%
-                  </span>
-                : '—'],
-            ['Comparables', r.price.comparables_count],
-          ]} />
-        ) : (
-          <p className="muted">No hay comparables suficientes para estimar.</p>
-        )}
-      </section>
-
-      <FindingList
-        title="Banderas en la descripción"
-        findings={r.description_findings}
-        getText={(f) => f.excerpt}
-        emptyText="Descripción limpia, sin patrones de estafa."
-      />
-
-      <FindingList
-        title="Análisis de fotos con IA"
-        findings={r.photo_findings}
-        getText={(f) => `Foto #${f.photo_index + 1}: ${f.note}`}
-        emptyText="Las fotos se ven normales."
-      />
-
-      {r.exif_findings && r.exif_findings.length > 0 && (
+      {anuncio.description && (
         <FindingList
-          title="Forensia EXIF (metadata de las fotos)"
-          findings={r.exif_findings}
-          getText={(f) => `Foto #${f.photo_index + 1}: ${f.note}`}
-          emptyText="Sin findings en metadata de fotos."
+          title="El texto del anuncio" findings={r.description_findings} getText={(f) => f.excerpt}
+          emptyText="Sin señales de alerta."
         />
       )}
-
-      <FindingList
-        title="Banderas del vendedor"
-        findings={r.seller_findings}
-        getText={(f) => f.note}
-        emptyText="Sin banderas en el perfil del vendedor."
-      />
-
-      {r.cross_listings && r.cross_listings.length > 0 && (
-        <section className="report-section cross-listings">
-          <h2>
-            <Globe size={20} strokeWidth={2.2} />
-            Otros marketplaces — el mismo modelo
-          </h2>
-          <p className="muted">
-            Encontramos {r.cross_listings.length} listing(s) similares en otros
-            sitios MX. Compara precios y verifica si el vendedor está
-            cross-posteando (puede ser bandera).
-          </p>
-          <div className="cross-listing-grid">
-            {r.cross_listings.map((cl, i) => (
-              <a
-                key={i}
-                href={cl.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="cross-listing-card"
-              >
-                <div className="cross-listing-marketplace">
-                  {cl.marketplace.replace('_', ' ')}
-                </div>
-                <div className="cross-listing-title">{cl.title}</div>
-                {cl.price_mxn && (
-                  <div className="cross-listing-price">
-                    ${cl.price_mxn.toLocaleString('es-MX')} MXN
-                  </div>
-                )}
-                {cl.location && (
-                  <div className="cross-listing-location">{cl.location}</div>
-                )}
-                <ExternalLink size={14} className="cross-listing-icon" />
-              </a>
-            ))}
-          </div>
-        </section>
+      {!anuncio.description && r.description_findings.length > 0 && (
+        <FindingList title="Por aclarar" findings={r.description_findings} getText={(f) => f.excerpt} />
+      )}
+      {anuncio.photo_urls?.length > 0 && (
+        <FindingList
+          title="Las fotos del anuncio" getText={(f) => `Foto ${f.photo_index + 1}: ${f.note}`}
+          findings={[...r.photo_findings, ...(r.exif_findings ?? [])]} emptyText="No notamos nada raro en las fotos."
+        />
+      )}
+      {(anuncio.seller_name || r.seller_findings.length > 0) && (
+        <FindingList title="Quien vende" findings={r.seller_findings} getText={(f) => f.note} emptyText="Sin señales de alerta en su perfil." />
       )}
 
-      {r.consultation_links && r.consultation_links.length > 0 && (
-        <section className="report-section gov-links">
-          <h2>
-            <ExternalLink size={20} strokeWidth={2.2} />
-            Verifica tú mismo en gob.mx
-          </h2>
-          <p className="muted">
-            Portales oficiales pre-llenados con la placa. Los marcados con
-            ✓ aplican a este auto según su ubicación.
-          </p>
-          <div className="gov-link-grid">
-            {r.consultation_links.map((link, i) => (
-              <a
-                key={i}
-                href={link.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className={`gov-link gov-link-${link.category} ${link.applicable ? 'applicable' : 'not-applicable'}`}
-              >
-                <div className="gov-link-header">
-                  <span className="gov-link-name">{link.name}</span>
-                  <ExternalLink size={14} />
-                </div>
-                <p className="gov-link-desc">{link.description}</p>
-                <div className="gov-link-footer">
-                  <span className={`gov-link-badge gov-badge-${link.category}`}>
-                    {link.category}
-                  </span>
-                  {link.state_scope && (
-                    <span className="gov-link-scope">
-                      {link.applicable ? '✓ ' : ''}{link.state_scope}
-                    </span>
-                  )}
-                </div>
-              </a>
-            ))}
-          </div>
-        </section>
+      {r.questions_for_seller.length > 0 && (
+        <Seccion titulo="Pregúntale a quien vende">
+          <ol className="questions">{r.questions_for_seller.map((q) => <li key={q}>{q}</li>)}</ol>
+        </Seccion>
       )}
 
-      {r.invoice && (
-        <section className="report-section invoice-block">
-          <h2>
-            <FileText size={20} strokeWidth={2.2} />
-            Factura del auto — verificación obligatoria
-          </h2>
-          <KVTable rows={[
-            ['Folio declarado', r.invoice.invoice_number || '—'],
-            ['Folio fiscal', r.invoice.folio_fiscal_uuid || (r.invoice.invoice_number ? '(no parece UUID — pide el archivo XML CFDI al vendedor)' : '—')],
-            ...(r.invoice.rfc_emisor ? [['RFC de quien facturó', r.invoice.rfc_emisor]] : []),
-            ...(r.invoice.rfc_receptor ? [['RFC a quien se facturó', r.invoice.rfc_receptor]] : []),
-            ...(r.invoice.total_mxn ? [['Total', pesos(r.invoice.total_mxn)]] : []),
-            ...(autoDeLaFactura(r.invoice) ? [['Auto en la factura', autoDeLaFactura(r.invoice)]] : []),
-            ...(r.invoice.niv ? [['NIV en la factura', r.invoice.niv]] : []),
-            ['Qué contestó el SAT', RESPUESTA_SAT[r.invoice.sat_status] || SIN_RESPUESTA_SAT],
-          ]} />
-          {r.invoice.notes && (
-            <p className="invoice-notes">{r.invoice.notes}</p>
-          )}
-        </section>
+      {r.cross_listings?.length > 0 && (
+        <details className="bloque plegado">
+          <summary>Autos parecidos en otras páginas ({r.cross_listings.length})</summary>
+          <Ligas ligas={r.cross_listings.map((c) => ({
+            url: c.url, titulo: c.title, detalle: juntar(c.price_mxn && precio(c.price_mxn), c.location && `· ${c.location}`),
+          }))} />
+        </details>
       )}
+      {r.consultation_links?.length > 0 && (
+        <details className="bloque plegado">
+          <summary>Páginas oficiales para consultar ({r.consultation_links.length})</summary>
+          <Ligas ligas={r.consultation_links.map((l) => ({ url: l.url, titulo: l.name, detalle: l.description }))} />
+        </details>
+      )}
+      <details className="bloque plegado">
+        <summary>Datos del anuncio</summary>
+        <KVTable rows={conDato([
+          ['Título', anuncio.title], ['Precio', anuncio.price_mxn && precio(anuncio.price_mxn)],
+          ['Marca y modelo', juntar(anuncio.make, anuncio.model)], ['Año', anuncio.year],
+          ['Kilómetros', anuncio.kilometers && anuncio.kilometers.toLocaleString('es-MX')],
+          ['Ubicación', anuncio.location], ['Vendedor', anuncio.seller_name],
+        ])} />
+      </details>
 
-      <section className="report-section">
-        <h2>Preguntas para hacerle al vendedor</h2>
-        <ol className="questions">
-          {r.questions_for_seller.map((q, i) => (
-            <li key={i}>{q}</li>
-          ))}
-        </ol>
-      </section>
+      <aside className="report-disclaimer" role="note">
+        Este reporte junta información de REPUVE, el SAT, el fabricante y el anuncio. Puede estar atrasada o incompleta, y no
+        sustituye ver el auto ni la revisión de tu mecánico. La decisión de compra es tuya.{' '}
+        <a href="/terminos" target="_blank" rel="noreferrer">Términos y Condiciones</a>
+      </aside>
 
       <Retro />
 
       {vinScannerOpen && (
-        <VinScanner
-          listing={r.listing}
-          repuve={r.repuve}
-          onResult={(check) => setVinResult(check)}
-          onClose={() => setVinScannerOpen(false)}
-        />
+        <VinScanner listing={anuncio} repuve={repuve} onResult={setVinResult} onClose={() => setVinScannerOpen(false)} />
       )}
     </main>
+  )
+}
+
+const Ligas = ({ ligas }) => (
+  <ul className="pendientes">
+    {ligas.map(({ url, titulo, detalle }) => (
+      <li key={url}>
+        <a className="fila" href={url} target="_blank" rel="noopener noreferrer">
+          <span className="fila-texto"><strong>{titulo}</strong><small>{detalle}</small></span>
+          <ExternalLink size={18} aria-hidden="true" />
+        </a>
+      </li>
+    ))}
+  </ul>
+)
+
+function FichaTecnica({ decoded: d }) {
+  const filas = conDato([
+    ['Versión', d.nhtsa_trim], ['Carrocería', d.nhtsa_body_class], ['Puertas', d.nhtsa_doors],
+    ['Motor', juntar(d.nhtsa_engine_cylinders && `${d.nhtsa_engine_cylinders} cilindros`, d.nhtsa_engine_displacement_l && `${d.nhtsa_engine_displacement_l} L`)],
+    ['Combustible', d.nhtsa_fuel_type], ['Transmisión', d.nhtsa_transmission], ['Tracción', d.nhtsa_drive_type],
+    ['Se armó en', juntar(d.nhtsa_plant_city, d.nhtsa_plant_country) || d.country],
+  ])
+  if (!filas.length) return null
+  return (
+    <details className="plegado">
+      <summary>Ficha del fabricante</summary>
+      <p className="muted small">Compárala con el auto: versión, puertas y motor deben ser iguales.</p>
+      <KVTable rows={filas} />
+    </details>
   )
 }

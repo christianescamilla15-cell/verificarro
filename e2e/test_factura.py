@@ -17,7 +17,7 @@ import sys
 
 import pytest
 from PIL import Image, ImageDraw
-from playwright.sync_api import Browser, Page, Playwright, expect
+from playwright.sync_api import Browser, Page, Playwright, Route, expect
 
 from conftest import E2E, EVIDENCIA, RAIZ
 
@@ -69,22 +69,32 @@ def _pagar(stack: dict, report_id: str) -> dict:
 
 
 def _datos_en_pantalla(page: Page) -> None:
-    expect(page.get_by_text("Detectamos una factura del auto")).to_be_visible(timeout=20_000)
+    expect(page.get_by_text("Leímos la factura")).to_be_visible(timeout=20_000)
     expect(page.get_by_text("estos son los datos exactos")).to_be_visible()
     for dato in (FOLIO, EMISOR, RECEPTOR, "$2,010.01 MXN"):
         expect(page.get_by_text(dato, exact=True)).to_be_visible()
 
 
-def _placa_y_pago(page: Page) -> str:
-    page.get_by_role("button", name=re.compile("ahora escanea la placa", re.I)).click()
-    expect(page.get_by_text("Factura lista")).to_be_visible()
-    page.get_by_role("button", name=re.compile("ingresar placa manualmente", re.I)).click()
-    page.locator(".manual-form input[type=text]").fill("ABC123D")
-    page.locator(".manual-form button[type=submit]").click()
-    page.wait_for_url(re.compile("/preview/"), timeout=30_000)
-    page.get_by_role("button", name=re.compile("desbloquear", re.I)).first.click()
-    expect(page.get_by_text("Ya tenemos tu factura")).to_be_visible()
-    return page.url.rstrip("/").split("/")[-1]
+def _con_mercado_pago(page: Page, stack: dict) -> None:
+    """El cobro lo da por bueno `pagar.py`, que entrega el reporte con el código real y regresa a la página."""
+
+    def cobrar(ruta: Route) -> None:
+        pago = _pagar(stack, ruta.request.post_data_json["report_id"])
+        ruta.fulfill(json={"external_reference": pago["ref"], "polling_token": pago["token"], "amount_mxn": 49,
+                           "init_point": f"{stack['front']}/checkout/success?external_reference={pago['ref']}"})
+
+    page.route("**/api/payments/checkout", cobrar)
+
+
+def _guardar_y_pedir(page: Page) -> None:
+    """De los datos de la factura a la ventana de pago, pasando por la placa."""
+    page.get_by_role("button", name=re.compile("guardar y seguir", re.I)).click()
+    page.get_by_role("button", name=re.compile("pon la placa", re.I)).click()
+    page.get_by_label("Escribe la placa").fill("ABC123D")
+    page.get_by_role("button", name="Seguir", exact=True).click()
+    page.get_by_role("button", name=re.compile("pedirlo por", re.I)).click()
+    expect(page.get_by_role("dialog").get_by_text("Qué contesta el SAT de la factura")).to_be_visible()
+    expect(page.get_by_role("dialog").get_by_text("escanea el QR de la factura")).to_have_count(0)
 
 
 def _sin_desborde(page: Page) -> None:
@@ -99,19 +109,18 @@ def test_de_la_camara_al_reporte_con_la_respuesta_del_sat(stack, con_camara: Bro
     page.on("pageerror", lambda e: errores.append(str(e)))
     try:
         page.goto(stack["front"] + "/?escanear=1")  # así abre el acceso directo de la app instalada
-        expect(page.get_by_text("Empieza por su código QR")).to_be_visible()
+        expect(page.get_by_text("Busca el código QR de la factura")).to_be_visible()
         page.get_by_role("button", name=re.compile("abrir cámara", re.I)).click()
         _datos_en_pantalla(page)
         page.screenshot(path=str(EVIDENCIA / "factura_1_datos.png"), animations="disabled")
 
-        report_id = _placa_y_pago(page)
+        _guardar_y_pedir(page)
         page.screenshot(path=str(EVIDENCIA / "factura_2_pago.png"), animations="disabled")
-
-        pago = _pagar(stack, report_id)
-        page.evaluate("([k, v]) => localStorage.setItem(k, v)", [f"verificarro_polling_{pago['ref']}", pago["token"]])
-        page.goto(f"{stack['front']}/checkout/success?external_reference={pago['ref']}")
+        _con_mercado_pago(page, stack)
+        page.get_by_label(re.compile("tu correo", re.I)).fill("comprador@example.com")
+        page.get_by_role("button", name=re.compile("pagar", re.I)).click()
         respuesta = page.get_by_text("Vigente: el SAT la tiene con estos mismos datos")
-        expect(respuesta).to_be_visible(timeout=20_000)
+        expect(respuesta).to_be_visible(timeout=40_000)
         for dato in (EMISOR, RECEPTOR, "$2,010.01 MXN"):
             expect(page.get_by_text(dato, exact=True)).to_be_visible()
         respuesta.scroll_into_view_if_needed()
@@ -127,12 +136,12 @@ def test_subir_la_foto_desde_la_galeria(stack, navegador: Browser) -> None:
     page = contexto.new_page()
     try:
         page.goto(stack["front"])
-        page.get_by_role("button", name=re.compile("escanear placa", re.I)).first.click()
+        page.get_by_role("button", name=re.compile("la factura", re.I)).click()
         page.locator("input[type=file]").set_input_files(
             {"name": "factura.jpg", "mimeType": "image/jpeg", "buffer": _hoja(1600, 1200)}
         )
         _datos_en_pantalla(page)
-        _placa_y_pago(page)
+        _guardar_y_pedir(page)
     finally:
         contexto.close()
 

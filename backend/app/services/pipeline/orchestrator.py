@@ -24,6 +24,7 @@ from app.models.report import (
     DescriptionFinding,
     PriceEstimate,
     Report,
+    RepuveResult,
     RiskLevel,
 )
 from app.services.gob_mx_links import build_consultation_links
@@ -54,7 +55,7 @@ logger = logging.getLogger(__name__)
 
 
 async def run_preview_pipeline(
-    plate: str | None = None, vin: str | None = None
+    plate: str | None = None, vin: str | None = None, *, known_repuve: RepuveResult | None = None,
 ) -> Report:
     """Pipeline ligero para el scan-first flow.
 
@@ -70,7 +71,8 @@ async def run_preview_pipeline(
     if not plate and not vin:
         raise ValueError("Se requiere placa o VIN para el preview")
 
-    repuve_result = await run_repuve_preview(plate=plate, vin=vin)
+    # Si el comprador ya subió su captura, no se vuelve a preguntar.
+    repuve_result = known_repuve or await run_repuve_preview(plate=plate, vin=vin)
 
     # Para el preview gratis incluimos los links de auto-verificación —
     # alto valor inmediato sin requerir saber la ubicación del auto.
@@ -183,4 +185,4 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
         invoice=invoice_data,
         questions_for_seller=build_questions_for_seller(invoice_data),
     )
-    return scoring.populate(report)
+    return scoring.populate_for_delivery(report)

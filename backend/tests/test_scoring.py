@@ -3,7 +3,9 @@
 Función pura: Report → (score, risk_level, summary). Sin red.
 """
 
-from app.analyzers.scoring import compute_score, populate
+import pytest
+
+from app.analyzers.scoring import compute_score, populate, populate_for_delivery
 from app.models.report import (
     DescriptionFinding,
     ListingData,
@@ -178,7 +180,7 @@ def test_too_cheap_red_flag() -> None:
     )
     score, _, summary = compute_score(rep)
     assert score == 85  # 100 - 15
-    assert "sospechosamente barato" in summary.lower()
+    assert "abajo de autos iguales" in summary
 
 
 # ---------------------------------------------------------------------------
@@ -234,13 +236,29 @@ def test_populate_summary_includes_recommendation() -> None:
     )
     populate(rep)
     assert "Recomendación" in rep.summary
-    assert "walk away" in rep.summary or "verificación profesional" in rep.summary
+    assert "no pagues todavía" in rep.summary
+
+
+@pytest.mark.parametrize(("robado", "riesgo"), [(None, "yellow"), (False, "green"), (True, "red")])
+def test_sin_la_respuesta_de_repuve_no_se_entrega_en_verde(robado, riesgo) -> None:
+    rep = populate_for_delivery(_base_report(repuve=RepuveResult(queried=robado is not None, is_stolen=robado)))
+    assert rep.risk_level.value == riesgo
+    assert ("Falta saber si tiene reporte de robo" in rep.summary) == (robado is None)
+    if not robado:  # robado es rojo por interruptor, no por puntaje
+        assert _risk_level(rep.score).value == riesgo
+
+
+def test_lo_que_ya_estaba_peor_no_mejora_por_faltar_repuve() -> None:
+    graves = [DescriptionFinding(flag="other", severity="high", excerpt="x")] * 3
+    vendedor = [SellerFinding(flag="new_account", severity="high", note="x")] * 2
+    antes = populate(_base_report(description_findings=graves, seller_findings=vendedor))
+    despues = populate_for_delivery(_base_report(description_findings=graves, seller_findings=vendedor))
+    assert antes.risk_level.value != "green"
+    assert (despues.score, despues.risk_level, despues.summary) == (antes.score, antes.risk_level, antes.summary)
 
 
 # ---------------------------------------------------------------------------
 # Reglas de puntaje que faltaban (docs/reglas.md, sección Puntaje)
-
-import pytest  # noqa: E402
 
 from app.analyzers.scoring import _risk_level  # noqa: E402
 from app.models.report import VinAlertModel, VinCheck, VinDecodedModel  # noqa: E402

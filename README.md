@@ -4,10 +4,10 @@
 [![seguridad](https://github.com/christianescamilla15-cell/verificarro/actions/workflows/seguridad.yml/badge.svg)](https://github.com/christianescamilla15-cell/verificarro/actions/workflows/seguridad.yml)
 [![licencia: MIT](https://img.shields.io/badge/licencia-MIT-blue.svg)](LICENSE)
 
-> Verificador de auto usado para Marketplace MX. Pega el anuncio o
-> escanea la placa con tu cámara → reporte en 60s con score 0-100,
-> REPUVE oficial, precio justo de mercado, análisis de fotos con IA,
-> red flags del vendedor y preguntas para hacerle.
+> Revisa un auto usado antes de pagarlo, desde el celular y sin registrarte:
+> el anuncio, la placa en REPUVE, la factura y 12 puntos frente al auto, con
+> un semáforo que dice qué está mal y qué falta. El reporte de $49 le pregunta
+> al SAT por la factura, compara el precio, revisa las fotos y lo junta en un PDF.
 
 **Live**: [verificarro.mx](https://verificarro.mx) · [verificarro.vercel.app](https://verificarro.vercel.app)
 
@@ -25,12 +25,12 @@
 
 ## Arquitectura
 
-Front React (Vercel) → API FastAPI (Render, Docker) → PostgreSQL, con consultas a REPUVE, NHTSA vPIC, SAT,
-marketplaces y visión de Claude; extensión de Chrome y sidecar `scraper-mx` como rutas alternas a REPUVE.
+Front React (Vercel) → API FastAPI (Render, Docker) → PostgreSQL, con consultas a NHTSA vPIC, SAT,
+marketplaces y visión de Claude. REPUVE lo consulta el comprador y sube su resultado (ADR 0005).
 
 - C4 (contexto, contenedores, componentes) y estados: [`docs/arquitectura/README.md`](docs/arquitectura/README.md)
 - Decisiones: [`docs/adr/`](docs/adr/) — scan-first con preview gratuito, REPUVE con degradación en capas,
-  pruebas herméticas
+  pruebas herméticas, revisión por auto en el teléfono
 - Reglas de negocio y la prueba que cubre cada una: [`docs/reglas.md`](docs/reglas.md)
 
 ## Quick start (development)
@@ -81,19 +81,19 @@ docker compose up -d
 ## Pruebas
 
 ```bash
-# Backend: 944 pruebas + 2 en vivo (omitidas salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1), ~30 s, sin red
+# Backend: 1,000+ pruebas; las que salen a internet se omiten salvo RUN_LIVE_REPUVE=1 / RUN_LIVE_ML=1 / RUN_LIVE_SAT=1
 cd backend && python -m pytest -q --cov=app
 
 # Integración contra PostgreSQL real: migraciones, concurrencia, longitudes (ver backend/tests/pg/conftest.py)
 cd backend && VERIFICARRO_PG_URL=postgresql+asyncpg://verificarro@127.0.0.1:55439/verificarro pytest -m pg tests/pg
 
-# E2E por rol: 14 escenarios dorados en modo lectura (front construido + Chromium de Playwright)
+# E2E: 14 escenarios por rol, la factura de punta a punta y la revisión de un auto en el celular (front construido + Chromium de Playwright)
 pytest e2e -q
 
 # Adónde apunta cada ambiente (falla si un destino de desarrollo llega a producción o al revés)
 cd backend && python scripts/ambientes.py
 
-# Frontend: vitest (72 pruebas) + build
+# Frontend: vitest + build
 cd frontend && npm run test:run && npm run build
 ```
 

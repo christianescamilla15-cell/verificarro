@@ -130,7 +130,7 @@ describe('RepuveScreenshotUploader', () => {
         expect.objectContaining({ queried: true, is_stolen: false }),
       )
     })
-    expect(screen.getByText(/Captura procesada/i)).toBeInTheDocument()
+    expect(screen.getByText(/ya lo leímos/i)).toBeInTheDocument()
   })
 
   it('muestra error claro cuando el OCR no detecta modal', async () => {
@@ -153,7 +153,7 @@ describe('RepuveScreenshotUploader', () => {
     })
 
     await waitFor(() => {
-      expect(screen.getByText(/No vimos un modal/i)).toBeInTheDocument()
+      expect(screen.getByText(/No vimos el resultado de REPUVE/i)).toBeInTheDocument()
     })
     expect(onResult).not.toHaveBeenCalled()
     // El boton de retry debe estar disponible

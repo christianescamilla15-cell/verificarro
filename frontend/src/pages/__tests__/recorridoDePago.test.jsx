@@ -10,6 +10,7 @@ vi.mock('../../lib/api.js', () => ({
 import { api, downloadPdf } from '../../lib/api.js'
 import CheckoutSuccess from '../CheckoutSuccess.jsx'
 import PaywallModal from '../../components/PaywallModal.jsx'
+import { crear, listar } from '../../lib/expediente.js'
 import App from '../../App.jsx'
 import AuthProvider from '../../providers/AuthProvider.jsx'
 
@@ -18,7 +19,7 @@ vi.mock('@vercel/speed-insights/react', () => ({ SpeedInsights: () => null }))
 
 const REPORTE = {
   score: 80, risk_level: 'green', summary: 'ok', listing: { title: 'Civic', make: 'Honda', model: 'Civic', year: 2018 },
-  repuve: {}, price: {}, description_findings: [], photo_findings: [], seller_findings: [], questions_for_seller: [],
+  repuve: {}, invoice: { sat_status: 'vigente' }, price: {}, description_findings: [], photo_findings: [], seller_findings: [], questions_for_seller: [],
 }
 
 beforeEach(() => {
@@ -34,6 +35,7 @@ afterEach(() => {
 
 it('el reporte pagado sobrevive a recargar la página y el PDF se pide con el pago', async () => {
   localStorage.setItem('verificarro_polling_ref-1', 'token-1')
+  crear({ placa: 'ABC123D', pago: { ref: 'ref-1' } })
   api.get.mockResolvedValue({ ok: true, data: { status: 'paid', report_status: 'unlocked', report_json: REPORTE } })
   URL.createObjectURL = vi.fn(() => 'blob:x')
   URL.revokeObjectURL = vi.fn()
@@ -44,6 +46,7 @@ it('el reporte pagado sobrevive a recargar la página y el PDF se pide con el pa
   const primera = pagina()
   await userEvent.click(await screen.findByRole('button', { name: /descargar pdf/i }))
   expect(downloadPdf).toHaveBeenCalledWith({ externalRef: 'ref-1', token: 'token-1' })
+  expect(listar()[0].informe).toEqual({ sat: 'vigente', score: 80 }) // lo que contestó el SAT llega al semáforo
   primera.unmount()
   pagina()
   expect(await screen.findByRole('button', { name: /descargar pdf/i })).toBeInTheDocument()
@@ -51,21 +54,22 @@ it('el reporte pagado sobrevive a recargar la página y el PDF se pide con el pa
 
 it('al pagar manda el id de la visita y registra pago_iniciado sin datos del comprador', async () => {
   api.post.mockResolvedValue({ ok: true, data: {
-    external_reference: 'ref-2', polling_token: 't', init_point: '#mp', amount_mxn: 49,
+    report_id: 'rep-1', external_reference: 'ref-2', polling_token: 't', init_point: '#mp', amount_mxn: 49,
   } })
-  render(<PaywallModal reportId="rep-1" onClose={() => {}} />)
-  await userEvent.type(screen.getByLabelText(/email/i), 'comprador@ejemplo.mx')
-  await userEvent.click(screen.getByRole('button', { name: /pagar y desbloquear/i }))
+  crear({ placa: 'ABC123D' })
+  render(<PaywallModal auto={listar()[0]} onClose={() => {}} />)
+  await userEvent.type(screen.getByLabelText(/tu correo/i), 'comprador@ejemplo.mx')
+  await userEvent.click(screen.getByRole('button', { name: /pagar/i }))
   await waitFor(() => expect(fetch).toHaveBeenCalled())
   const aviso = JSON.parse(fetch.mock.calls[0][1].body)
   expect(aviso).toMatchObject({ tipo: 'pago_iniciado', datos: { monto: 49, moneda: 'MXN', plan: 'basic' } })
-  expect(JSON.stringify(aviso)).not.toMatch(/comprador|ref-2|rep-1/)
-  expect(api.post.mock.calls[0][1].visitante).toBe(aviso.visitante)
+  expect(JSON.stringify(aviso)).not.toMatch(/comprador|ref-2|rep-1|ABC123D/)
+  expect(api.post.mock.calls[1][1].visitante).toBe(aviso.visitante)
 })
 
 it('registra la visita y el inicio del escaneo', async () => {
   render(<MemoryRouter><AuthProvider><App /></AuthProvider></MemoryRouter>)
-  await userEvent.click(screen.getAllByRole('button', { name: /escanear placa/i })[0])
+  await userEvent.click(screen.getAllByRole('button', { name: /la placa/i })[0])
   const tipos = fetch.mock.calls.filter(([u]) => u.endsWith('/api/eventos')).map(([, o]) => JSON.parse(o.body).tipo)
   expect(tipos).toEqual(['visita', 'inicio'])
 })

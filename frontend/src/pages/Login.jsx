@@ -22,18 +22,18 @@ export default function Login() {
 
   if (sent) {
     return (
-      <div className="auth-card">
+      <main className="auth-card">
         <h1>📧 Revisa tu email</h1>
         <p>Te mandamos un link a <strong>{email}</strong>. Da clic dentro de los próximos 15 minutos. Si no llega, revisa spam.</p>
         <button className="link-button" onClick={() => setSent(false)}>
           ← Cambiar email
         </button>
-      </div>
+      </main>
     )
   }
 
   return (
-    <div className="auth-card">
+    <main className="auth-card">
       <h1>Iniciar sesión</h1>
       <p className="muted">Sin contraseña. Te mandamos un link al email para entrar.</p>
       <form onSubmit={submit}>
@@ -50,6 +50,6 @@ export default function Login() {
         </button>
         {error && <div className="error">⚠️ {error}</div>}
       </form>
-    </div>
+    </main>
   )
 }

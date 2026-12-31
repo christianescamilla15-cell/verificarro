@@ -8,6 +8,7 @@ principal para que orchestrator.py se quede compacto.
 import asyncio
 import logging
 
+from app.config import get_settings
 from app.models.report import (
     ListingData,
     RepuveResult,
@@ -39,6 +40,14 @@ PREVIEW_PLACEHOLDER_LISTING = ListingData(
 _PREVIEW_REPUVE_TIMEOUT_SEC = 8.0
 
 
+def pending_repuve(plate: str | None, vin: str | None) -> RepuveResult:
+    """REPUVE sólo atiende personas: el comprador consulta y sube su captura."""
+    return RepuveResult(
+        queried=False, plate=plate, vin=vin, raw_status="captcha_required",
+        error="REPUVE sólo atiende consultas de personas: consúltalo tú y sube el resultado.",
+    )
+
+
 async def run_repuve_preview(
     plate: str | None, vin: str | None
 ) -> RepuveResult:
@@ -65,6 +74,8 @@ async def run_repuve_preview(
     captcha_required (mismo resultado que tendria en 8s).
     UX ahora: scan → ~10s spinner → preview con CTA inmediato.
     """
+    if not get_settings().repuve_auto:
+        return pending_repuve(plate, vin)
     try:
         return await asyncio.wait_for(
             repuve.query(plate=plate, vin=vin),

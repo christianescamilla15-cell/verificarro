@@ -2,7 +2,7 @@ import Retro from '../components/Retro.jsx'
 
 export default function CheckoutFailure() {
   return (
-    <div className="auth-card">
+    <main className="auth-card">
       <h1>⚠️ El pago no se completó</h1>
       <p>
         Mercado Pago no aprobó tu pago. Esto puede pasar por:
@@ -13,8 +13,8 @@ export default function CheckoutFailure() {
         <li>El banco rechazó la transacción por seguridad</li>
       </ul>
       <p>No se te cobró nada. Puedes intentar de nuevo:</p>
-      <a href="/" className="primary big">Volver al inicio</a>
+      <a href="/autos" className="primary big">Volver a mis autos</a>
       <Retro />
-    </div>
+    </main>
   )
 }

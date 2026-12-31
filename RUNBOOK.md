@@ -56,7 +56,7 @@ El ensayo de la reversa (fecha y evidencia) queda pendiente: requiere acceso a l
 | Log `transición inválida paid → pending` | Webhook atrasado de otro intento del mismo checkout (p. ej. ficha OXXO) | Esperado: se ignora con 200. No tocar el pago |
 | Log `rechazado por amount mismatch` | El monto reportado por MP no es el cobrado (posible fraude) | No acreditar a mano; revisar el pago en el panel de MP |
 | `401 Webhook signature inválida` en todos los webhooks | `MP_WEBHOOK_SECRET` distinto al del panel de MP | Copiar de nuevo la clave secreta del webhook a Render |
-| Preview siempre «Verificación REPUVE pendiente» | REPUVE pidió captcha o bloqueó la IP (esperado desde Render) | Flujo manual (captura/PDF) o configurar el sidecar `REPUVE_SCRAPER_URL` + `REPUVE_SCRAPER_TOKEN` |
+| El reporte dice «falta saber si tiene reporte de robo» | Es lo normal si el comprador no subió su resultado: el servidor no consulta REPUVE (`REPUVE_AUTO=false`) | Que lo consulte en la guía del auto y suba el PDF antes de pedir el reporte |
 | Log `Playwright Chromium NO encontrado` | La imagen no trae el navegador de la versión fijada | Se instala solo en segundo plano (salvo `PLAYWRIGHT_AUTO_INSTALL=false`); si persiste, reconstruir la imagen |
 | `alembic` falla con «ya existe» / índice duplicado | El esquema se creó fuera de Alembic | Render → Shell → `alembic stamp head` |
 | El front muestra errores de CORS | `CORS_ORIGINS` sin el dominio del front | Agregar el dominio en Render |

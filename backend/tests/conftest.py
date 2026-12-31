@@ -72,3 +72,15 @@ def clave_operador(monkeypatch) -> dict[str, str]:
 
     monkeypatch.setattr(get_settings(), "operator_key", CLAVE_OPERADOR)
     return {"X-Operator-Key": CLAVE_OPERADOR}
+
+
+@pytest.fixture
+def sin_mercado(monkeypatch):
+    """El reporte sin salir a buscar precios: los portales de anuncios contestan «nada»."""
+    from unittest.mock import AsyncMock
+
+    from app.scrapers.multi_marketplace import CrossListingResult
+    from app.services.pipeline import steps
+
+    monkeypatch.setattr(steps.ml_search, "find_comparables", AsyncMock(return_value=[]))
+    monkeypatch.setattr(steps, "find_cross_listings", AsyncMock(return_value=CrossListingResult()))

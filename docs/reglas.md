@@ -54,6 +54,9 @@ al código y nunca copia su fórmula; las cifras de control están en la secció
 | R11 | Factura vs anuncio: marca/modelo distintos = alta; año ±1 sin alerta, 2-3 media, >3 alta; VIN distinto = alta | `backend/tests/test_invoice_validator.py::test_make_mismatch_high`, `backend/tests/test_invoice_validator.py::test_model_mismatch_high`, `backend/tests/test_invoice_validator.py::test_year_diff_2_3_medium`, `backend/tests/test_invoice_validator.py::test_year_diff_more_than_3_high`, `backend/tests/test_invoice_validator.py::test_vin_mismatch_high` |
 | R12 | Placas: una sola validación (5-7 alfanuméricos tras normalizar) para escáner, captura manual y REPUVE; acepta la primera y la última serie de automóviles de las 32 entidades y las demás configuraciones de la NOM-001-SCT-2-2016; el auto antiguo de 4 caracteres queda fuera por decisión | `backend/tests/test_formatos_reales.py::test_la_primera_y_la_ultima_serie_de_cada_entidad_son_placas_validas`, `backend/tests/test_formatos_reales.py::test_las_otras_configuraciones_de_la_tabla_c_son_placas_validas`, `backend/tests/test_formatos_reales.py::test_el_auto_antiguo_de_cuatro_caracteres_queda_fuera_por_decision`, `backend/tests/test_formatos_reales.py::test_la_captura_manual_usa_la_misma_validacion_que_repuve` |
 | R13 | Factura: el QR manda sobre lo leído por IA, y sus datos viajan del escaneo al reporte pagado | `backend/tests/test_invoice_qr.py::test_encuentra_el_qr_dentro_de_la_foto`, `backend/tests/test_factura_punta_a_punta.py::test_del_qr_al_reporte_pagado`, `backend/tests/test_factura_punta_a_punta.py::test_la_camara_manda_el_texto_del_qr`, `backend/tests/test_factura_punta_a_punta.py::test_la_segunda_foto_completa_el_auto_sin_tocar_lo_del_qr` |
+| R14 | El servidor no consulta REPUVE (`REPUVE_AUTO=false`): lo consulta el comprador y sube su resultado | `backend/tests/test_captura_y_anuncio.py::test_apagado_no_se_le_pregunta_a_repuve`, `backend/tests/test_captura_y_anuncio.py::test_encendido_si_se_le_pregunta` |
+| R15 | Lo que el comprador subió de REPUVE llega al reporte pagado y dice de dónde salió; sólo vale con nuestro sello, vigente y del mismo auto | `backend/tests/test_captura_y_anuncio.py::test_la_captura_llega_al_reporte_pagado_y_dice_de_donde_salio`, `backend/tests/test_captura_y_anuncio.py::test_un_sello_falso_deja_la_consulta_pendiente`, `backend/tests/test_captura_y_anuncio.py::test_el_sello_de_un_auto_no_sirve_para_otro`, `backend/tests/test_captura_y_anuncio.py::test_un_sello_retocado_firmado_con_otra_llave_o_caducado_no_vale` |
+| R16 | La captura de otro auto no se da por buena | `backend/tests/test_captura_y_anuncio.py::test_la_captura_de_otro_auto_no_se_da_por_buena`, `backend/tests/test_captura_y_anuncio.py::test_la_captura_del_mismo_auto_pasa` |
 
 ## 4. Puntaje y nivel de riesgo · `app/analyzers/scoring.py`
 
@@ -69,6 +72,7 @@ al código y nunca copia su fórmula; las cifras de control están en la secció
 | S8 | El puntaje nunca baja de 0 | `backend/tests/test_scoring.py::test_score_never_below_zero` |
 | S9 | El resumen cierra con una recomendación según el riesgo | `backend/tests/test_scoring.py::test_populate_summary_includes_recommendation` |
 | S10 | Paridad con el oráculo calculado a mano: coincidencia señal por señal (repuve, precio, fotos, descripción, vendedor, VIN), total, riesgo y cuadre 100 − suma = puntaje; controles negativos | `backend/tests/test_paridad_golden.py::test_el_puntaje_coincide_senal_por_senal_con_el_oraculo`, `backend/tests/test_paridad_golden.py::test_control_negativo_un_oraculo_alterado_produce_diferencias`, `backend/tests/test_paridad_golden.py::test_control_negativo_dos_errores_que_se_compensan_no_pasan` |
+| S11 | Un reporte que se entrega sin la respuesta de REPUVE nunca sale en verde: 69/amarillo y lo dice; lo que ya estaba peor no mejora | `backend/tests/test_scoring.py::test_sin_la_respuesta_de_repuve_no_se_entrega_en_verde`, `backend/tests/test_scoring.py::test_lo_que_ya_estaba_peor_no_mejora_por_faltar_repuve` |
 
 ## 5. Análisis del anuncio
 
@@ -81,6 +85,8 @@ al código y nunca copia su fórmula; las cifras de control están en la secció
 | A5 | EXIF: edición con software o foto vieja frente a un anuncio reciente se señalan | `backend/tests/test_exif_analyzer.py::test_analyze_batch_detects_photoshop_edit`, `backend/tests/test_exif_analyzer.py::test_analyze_batch_old_photo_vs_recent_listing` |
 | A6 | Sin comparables dentro de ±5 años no hay precio justo ni castigo (antes se usaba todo el inventario: un 2008 salía «-70 %») | `backend/tests/test_paridad_golden.py::test_el_precio_justo_coincide_con_el_oraculo`, `backend/tests/test_paridad_golden.py::test_control_negativo_el_oraculo_del_precio_no_es_vacio` |
 | A7 | El precio escrito se lee con separadores de miles, centavos, mil/k/millones/mdp y «a tratar»; un precio en dólares no entra como pesos | `backend/tests/test_formatos_reales.py::test_precio_escrito_en_el_anuncio`, `backend/tests/test_formatos_reales.py::test_los_lectores_de_precio_de_los_marketplaces_no_multiplican_por_cien`, `backend/tests/test_formatos_reales.py::test_un_precio_en_dolares_no_entra_como_pesos`, `backend/tests/test_formatos_reales.py::test_la_ficha_de_mercado_libre_con_centavos_en_itemprop` |
+| A8 | El texto de cualquier anuncio se revisa gratis con las mismas reglas del reporte, y llega al reporte pagado | `backend/tests/test_captura_y_anuncio.py::test_el_texto_de_un_anuncio_se_revisa_gratis`, `backend/tests/test_captura_y_anuncio.py::test_lo_copiado_del_anuncio_llega_al_reporte_pagado` |
+| A9 | Lo que pone cualquier anuncio honesto («sin adeudos», «enganche de…», «sólo WhatsApp») es informativo, no alarma; pedir dinero antes sí | `backend/tests/test_captura_y_anuncio.py::test_decir_que_no_debe_nada_se_comprueba_pero_no_es_sospecha`, `backend/tests/test_captura_y_anuncio.py::test_lo_que_pone_cualquier_anuncio_honesto_no_alarma`, `backend/tests/test_captura_y_anuncio.py::test_pedir_dinero_antes_si_alarma` |
 
 ## 6. Estados
 
@@ -130,6 +136,18 @@ al código y nunca copia su fórmula; las cifras de control están en la secció
 | O4 | Migraciones de cero a head en PostgreSQL sin deriva contra los modelos; cada `downgrade -1` corre y vuelve; el cifrado de PII ida y vuelta con datos; el índice único se niega a correr sobre duplicados | `backend/tests/pg/test_migraciones_pg.py::test_de_cero_a_head_el_esquema_es_el_de_los_modelos`, `backend/tests/pg/test_migraciones_pg.py::test_cada_migracion_baja_y_vuelve_a_subir`, `backend/tests/pg/test_migraciones_pg.py::test_cifrado_de_pii_con_datos_reales_ida_y_vuelta`, `backend/tests/pg/test_migraciones_pg.py::test_el_indice_unico_de_pago_se_niega_a_migrar_sobre_duplicados_sin_tocarlos` |
 | O5 | Ninguna llamada a Claude manda `temperature`/`top_p`/`top_k` (400 con la API 2026-10-21) | `backend/tests/test_api_claude_sin_muestreo.py::test_ninguna_llamada_a_claude_manda_parametros_de_muestreo`, `backend/tests/test_api_claude_sin_muestreo.py::test_ningun_archivo_de_la_app_menciona_parametros_de_muestreo`, `backend/tests/test_api_claude_sin_muestreo.py::test_control_el_doble_ve_un_parametro_colado_por_extra_body` |
 | O6 | Configuración por ambiente: ningún destino de desarrollo en producción ni de producción en local; el preview no puede hablar con la API de producción | `backend/tests/test_ambientes.py::test_el_repo_no_tiene_cruces_entre_ambientes`, `backend/tests/test_ambientes.py::test_control_negativo_cada_cruce_se_detecta`, `backend/tests/test_ambientes.py::test_el_preview_no_puede_hablar_con_la_api_de_produccion` |
+
+## 8 bis. Revisión de un auto en el celular · `frontend/src/lib/`
+
+Las reglas finas se prueban en `semaforo.test.js` (tabla de casos y las 256 combinaciones de los esenciales),
+`expediente.test.js`, `leerAnuncio.test.js` y `revision.test.jsx`; aquí, el recorrido que las junta en el navegador.
+
+| # | Regla | Pruebas |
+|---|---|---|
+| G1 | Semáforo: rojo > amarillo > gris > verde; sin los 4 esenciales no hay verde; lo que no se sabe se dice | `e2e/test_revision.py::test_del_anuncio_al_verde`, `e2e/test_revision.py::test_no_y_no_pude_ver` |
+| G2 | Una alerta comprobada no se quita contestando «sí»; lo que decía el anuncio deja de contar cuando se confirma en persona | `e2e/test_revision.py::test_del_anuncio_al_verde` |
+| G3 | Los autos se guardan en el teléfono, sobreviven a recargar y una placa nueva no hereda lo de la anterior | `e2e/test_revision.py::test_del_anuncio_al_verde`, `e2e/test_revision.py::test_no_y_no_pude_ver` |
+| G4 | Ningún botón truena, deja la pantalla vacía, la desborda a 360 px o mide menos de 40 px | `e2e/test_revision.py::test_todos_los_botones_de` |
 
 ## 9. Invariantes entre corridas
 
@@ -201,9 +219,9 @@ en `e2e/evidencia/` (artefacto del job `e2e`).
 - **Estafa clásica sin robo queda en amarillo.** Barato −40 %, vendedor «en el extranjero» que pide anticipo y cuenta
   nueva suman 53 → 47, amarillo (caso G24 del oráculo). Ninguna de esas señales es interruptor a rojo; decidirlo es
   de producto.
-- **Abrir un reporte desde el tablero manda al inicio.** Las filas enlazan a `/preview/{id}`, pero esa pantalla sólo
-  muestra lo que recibe por navegación y no hay un endpoint para leer un reporte por id con verificación de dueño;
-  sin estado redirige a `/`. Falta ese endpoint (no se agregó: decide qué ve quién).
+- **Desde el tablero no se abre un reporte.** No hay un endpoint para leerlo por id con verificación de dueño (no se
+  agregó: decide qué ve quién). Las filas ya no son ligas y dicen que el reporte está en el correo; en el teléfono
+  donde se compró se abre desde el auto.
 - **Registros anteriores del flujo sin preview.** Antes de esta rama nacían con status `preview`; si alguno de un pago
   acreditado cae en la ventana de 30 min al desplegar, la recuperación lo tratará como preview y re-ejecutará el
   pipeline. Para revisarlo antes: `SELECT r.id FROM reports r JOIN payments p ON p.id = r.payment_id WHERE

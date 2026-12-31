@@ -48,8 +48,9 @@ export default function Privacidad() {
             <li>
               <strong>Datos del vehículo que escaneas</strong>: placa,
               VIN/NIV, foto de la placa, foto del VIN, listing URL del
-              anuncio. Estos NO son datos personales tuyos sino del
-              vehículo en cuestión.
+              anuncio y el texto del anuncio que pegues. Estos NO son datos
+              personales tuyos sino del vehículo en cuestión. El texto lo
+              revisamos al momento y sólo lo guardamos si pides el reporte.
             </li>
             <li>
               <strong>Datos del CFDI</strong> (si subes factura): folio
@@ -271,6 +272,13 @@ export default function Privacidad() {
             <li>
               <strong>verificarro_theme</strong> (localStorage): tu
               preferencia de tema dark/light.
+            </li>
+            <li>
+              <strong>verificarro_autos_v1</strong> (localStorage): los
+              autos que revisas, con lo que juntaste de cada uno (anuncio,
+              placa, NIV, datos de la factura y tus respuestas). Se queda en
+              tu teléfono; nos llega sólo cuando pides el reporte. Lo borras
+              en Cuenta, o borrando los datos del sitio.
             </li>
             <li>
               <strong>verificarro_polling_*</strong> (localStorage): la

@@ -34,12 +34,13 @@ from app.analyzers.plates import is_valid_plate, normalize_plate
 from app.analyzers.rules_version import current_rules_version
 from app.db.models import ReportRecord, ReportStatus
 from app.db.session import SessionDep
-from app.models.report import AnalyzeRequest, InvoiceExtra
+from app.models.report import AnalyzeRequest, InvoiceExtra, ListingIn
 from app.rate_limit import limiter
 from app.services.invoice_qr import parse_sat_qr, read_sat_qr
 from app.services.pipeline import run_preview_pipeline
 from app.services.pipeline.invoice import build_invoice_data
 from app.services.plate_ocr import scan_plate_from_image
+from app.services.repuve_sello import unseal
 from app.services.smart_scanner import precheck_image, smart_scan
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,10 @@ class PlateScanRequest(BaseModel):
     invoice_qr: str | None = Field(
         default=None, max_length=600, description="Texto del QR de la factura, si la cámara ya lo leyó en el teléfono",
     )
+    repuve_sello: str | None = Field(
+        default=None, max_length=1000, description="Lo que contestó `/api/repuve/screenshot` para este mismo auto",
+    )
+    anuncio: ListingIn | None = Field(default=None, description="Datos copiados de un anuncio que no podemos abrir")
 
 
 class PlateScanResponse(BaseModel):
@@ -229,12 +234,20 @@ async def scan_plate(
         )
 
     # MOD-018: ValueError del pipeline → 400 vía global handler en main.py
-    report = await run_preview_pipeline(plate=plate, vin=vin)
+    known_repuve = unseal(body.repuve_sello, plate=plate, vin=vin)
+    report = await run_preview_pipeline(plate=plate, vin=vin, known_repuve=known_repuve)
     report.rules_version = current_rules_version()
     if body.invoice_extra:
         # Se guarda aquí porque el pago sólo recibe el id de este reporte: lo que no quede, el SAT no lo revisa.
         invoice_extra = body.invoice_extra.model_dump(exclude_none=True)
         report.invoice = build_invoice_data(AnalyzeRequest(invoice_extra=invoice_extra))
+    if body.anuncio:
+        ad = body.anuncio
+        report.listing = report.listing.model_copy(update={
+            "title": " ".join(filter(None, (ad.marca, ad.modelo, str(ad.ano or "")))) or report.listing.title,
+            "make": ad.marca or "", "model": ad.modelo or "", "year": ad.ano or 0, "price_mxn": ad.precio or 0,
+            "description": ad.texto or "",
+        })
 
     listing_hash = _hash_preview(plate=plate, vin=vin)
     record = ReportRecord(
@@ -440,23 +453,21 @@ async def _resolve_plate_and_vin(
             ),
         )
 
-    if body.manual_plate:
-        plate = normalize_plate(body.manual_plate)
-        if not is_valid_plate(plate):
+    if body.manual_plate or body.manual_vin:
+        # Quien ya guardó los dos manda los dos: el reporte los compara entre sí.
+        plate = normalize_plate(body.manual_plate) if body.manual_plate else None
+        if plate is not None and not is_valid_plate(plate):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="La placa debe tener entre 5 y 7 caracteres alfanuméricos.",
             )
-        return plate, None, None, None, None, None
-
-    if body.manual_vin:
-        vin = _normalize(body.manual_vin)
-        if len(vin) != 17:
+        vin = _normalize(body.manual_vin) if body.manual_vin else None
+        if vin is not None and len(vin) != 17:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="El VIN debe tener exactamente 17 caracteres alfanuméricos.",
             )
-        return None, vin, None, None, None, None
+        return plate, vin, None, None, None, None
 
     raise HTTPException(
         status_code=status.HTTP_400_BAD_REQUEST,

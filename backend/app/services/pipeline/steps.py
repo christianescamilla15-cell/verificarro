@@ -15,6 +15,7 @@ from app.analyzers import (
     photo_analyzer,
     price_estimator,
 )
+from app.config import get_settings
 from app.models.report import (
     AnalyzeRequest,
     CrossListingModel,
@@ -27,6 +28,7 @@ from app.models.report import (
 from app.scrapers import mercadolibre, ml_search, repuve
 from app.scrapers.multi_marketplace import find_cross_listings
 from app.services.photo_fetcher import fetch_photos
+from app.services.pipeline._preview import pending_repuve
 
 logger = logging.getLogger(__name__)
 
@@ -92,11 +94,14 @@ async def resolve_repuve(req: AnalyzeRequest) -> RepuveResult:
             vin=req.vin,
             is_stolen=req.repuve_manual.is_stolen,
             has_legal_status=req.repuve_manual.has_legal_status,
+            source=req.repuve_manual.source,
             raw_status="manual",
         )
 
     if not req.plate and not req.vin:
         return RepuveResult(queried=False, error="Sin placa ni NIV")
+    if not get_settings().repuve_auto:
+        return pending_repuve(req.plate, req.vin)
 
     try:
         return await repuve.query(plate=req.plate, vin=req.vin)

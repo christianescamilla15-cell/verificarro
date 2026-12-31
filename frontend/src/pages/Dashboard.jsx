@@ -112,6 +112,7 @@ export default function Dashboard() {
 
       <section className="reports-list">
         <h2>Últimos reportes</h2>
+        <p className="muted small">Cada reporte y su PDF están en el correo que te mandamos al pagarlo.</p>
         {reports.length === 0 ? (
           <div className="empty-state">
             <p className="muted">Aún no has generado ningún reporte.</p>
@@ -202,7 +203,7 @@ function ReportRow({ report }) {
 
   return (
     <li className="report-row">
-      <Link to={`/preview/${report.id}`} className="report-row-link">
+      <div className="report-row-link">
         <div className="report-row-main">
           <div className="report-row-title">{title}</div>
           <div className="report-row-meta muted small">
@@ -217,7 +218,7 @@ function ReportRow({ report }) {
           {report.risk_level === 'yellow' && <AlertTriangle size={16} aria-label="riesgo medio" />}
           {report.risk_level === 'red' && <ShieldAlert size={16} aria-label="riesgo alto" />}
         </div>
-      </Link>
+      </div>
     </li>
   )
 }

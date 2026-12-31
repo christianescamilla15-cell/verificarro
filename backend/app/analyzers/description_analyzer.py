@@ -64,49 +64,58 @@ _PATTERNS: tuple[_Pattern, ...] = (
     _Pattern(
         "urgency", "medium",
         re.compile(r"\b(ur[gj]e\s+vender|ur[gj]e\s+venderlo|ur[gj]e\s+venta)\b"),
-        "vendedor expresa urgencia",
+        "mete prisa para vender",
     ),
     _Pattern(
         "urgency", "low",
         re.compile(r"\b(ur[gj]e|ur[gj]ente|hoy\s+mismo|cuanto\s+antes)\b"),
-        "lenguaje de urgencia",
+        "habla de urgencia",
     ),
     _Pattern(
         "urgency", "medium",
         re.compile(r"\b(necesito\s+(?:venderlo|venderla|el\s+dinero|liquidar))\b"),
-        "necesidad financiera explícita",
+        "dice que necesita el dinero",
     ),
     _Pattern(
         "urgency", "low",
         re.compile(r"\b(no\s+puedo\s+esperar|tengo\s+que\s+viajar|me\s+voy\s+(?:del\s+pais|del\s+país|maniana|manana))\b"),
-        "presión por tiempo",
+        "mete presión con el tiempo",
     ),
     # --- Vendedor en el extranjero ---
     _Pattern(
         "seller_abroad", "high",
         re.compile(r"\b(estoy\s+en\s+(?:el\s+)?e[xs]tran[jg]ero|[vb]ivo\s+en\s+(?:usa|estados\s+unidos|canada|espana))\b"),
-        "vendedor declara residir en el extranjero",
+        "dice que está en el extranjero",
     ),
     _Pattern(
         "seller_abroad", "high",
         re.compile(r"\b(me\s+mude\s+a|me\s+mudo\s+a)\s+(?:usa|texas|california|chicago|miami|nueva\s+york|canada|espana)\b"),
-        "vendedor se mudó al extranjero",
+        "dice que se mudó al extranjero",
     ),
     _Pattern(
         "seller_abroad", "high",
         re.compile(r"\b(envio|enviare|mando|mandare)\s+(?:el\s+)?(?:auto|carro|coche|vehiculo)\s+(?:desde|por)\b"),
-        "ofrece envío desde otra ubicación",
+        "ofrece mandarte el auto desde otro lugar",
     ),
     # --- Pago por adelantado ---
     _Pattern(
         "advance_payment_request", "high",
-        re.compile(r"\b(deposito|anticipo|enganche)\s+(?:de\s+\$?\s*\d[\d.,]*|por\s+adelantado|para\s+apartar)\b"),
+        re.compile(
+            r"\b(?:(?:deposito|anticipo)\s+de\s+\$?\s*\d[\d.,]*"
+            r"|(?:deposito|anticipo|enganche)\s+(?:por\s+adelantado|para\s+apartar))\b"
+        ),
         "pide depósito o anticipo",
+    ),
+    _Pattern(
+        # «Enganche de $40,000» es un auto a crédito, no un fraude.
+        "advance_payment_request", "low",
+        re.compile(r"\benganche\s+(?:de|desde)\s+\$?\s*\d"),
+        "lo vende a crédito: pide el contrato por escrito",
     ),
     _Pattern(
         "advance_payment_request", "high",
         re.compile(r"\b(transferencia|deposita)\s+(?:primero|antes|para\s+apartar)\b"),
-        "transferencia antes de ver el auto",
+        "pide transferencia antes de ver el auto",
     ),
     _Pattern(
         "advance_payment_request", "high",
@@ -114,60 +123,67 @@ _PATTERNS: tuple[_Pattern, ...] = (
             r"\bcuando\s+(?:me\s+|tu\s+|usted\s+)?"
             r"(?:deposites|deposite|depositas|deposita|transfieras|transfiera|pagues|pague|hagas\s+el\s+pago)\b"
         ),
-        "envío condicionado al pago previo",
+        "primero pagas y después entrega",
     ),
     _Pattern(
         "advance_payment_request", "high",
         re.compile(r"\b(senal|garantia)\s+de\s+\$?\s*\d"),
-        "señal o garantía monetaria",
+        "pide dinero como garantía",
     ),
     _Pattern(
         "advance_payment_request", "medium",
         re.compile(r"\b(western?\s+union|paypal\s+amigos|moneygram|bitcoin|cripto)\b"),
-        "método de pago de alto riesgo",
+        "pide un pago que no se puede rastrear",
     ),
     # --- No permite inspección ---
     _Pattern(
         "no_inspection_allowed", "high",
         re.compile(r"\b(no\s+(?:se\s+)?(?:permite|permiten|permitido|a[cs]eptan)\s+(?:revi[scz]ion(?:es)?|verificacion(?:es)?|mecanico|inspeccion(?:es)?))\b"),
-        "no permite revisión mecánica",
+        "no deja que lo revise un mecánico",
     ),
     _Pattern(
-        "no_inspection_allowed", "medium",
+        # Lo pone casi todo el mundo: sirve de contexto, no de alarma.
+        "no_inspection_allowed", "low",
         re.compile(r"\b(solo\s+whatsapp|no\s+llamadas|sin\s+llamadas)\b"),
-        "limita el contacto a chat",
+        "sólo atiende por chat",
     ),
     _Pattern(
         "no_inspection_allowed", "high",
         re.compile(r"\b(no\s+se\s+entrega\s+antes\s+de|sin\s+ver(?:lo)?\s+antes)\b"),
-        "rechaza inspección previa",
+        "no deja verlo antes",
     ),
     # --- Historial vago ---
     _Pattern(
         "vague_history", "medium",
         re.compile(r"\b(no\s+(?:s(?:e|é)|recuerdo))\s+(?:cu(?:a|á)ntos\s+due(?:n|ñ)os|el\s+kilometraje\s+real)\b"),
-        "no sabe historial básico",
+        "no conoce la historia del auto",
     ),
     _Pattern(
         "vague_history", "low",
         re.compile(r"\b(lo\s+compre\s+(?:usado|asi)|fue\s+(?:de\s+)?mi\s+(?:compadre|primo|amigo))\b"),
-        "historial poco trazable",
+        "no queda claro quién era el dueño",
     ),
     _Pattern(
         "vague_history", "medium",
         re.compile(r"\b(sin\s+factura|no\s+tengo\s+factura|sin\s+papeles)\b"),
-        "sin factura original",
+        "no tiene factura o papeles",
     ),
     # --- Otros flags genéricos pero importantes ---
     _Pattern(
-        "other", "high",
-        re.compile(r"\b(no\s+es\s+robado|no\s+tiene\s+adeudo|sin\s+adeudo)\b"),
-        "afirmación defensiva sobre legalidad",
+        "other", "medium",
+        re.compile(r"\bno\s+es\s+robado\b"),
+        "aclara que no es robado sin que nadie pregunte",
+    ),
+    _Pattern(
+        # Lo dice casi cualquier anuncio honesto: no es sospecha, es algo por comprobar.
+        "other", "low",
+        re.compile(r"\b(no\s+(?:tiene|debe)\s+adeudos?|sin\s+adeudos?)\b"),
+        "dice que no debe nada: pide los comprobantes",
     ),
     _Pattern(
         "other", "medium",
         re.compile(r"\b(precio\s+negociable\s+pero|acepto\s+cambio\s+de\s+(?:menor\s+valor|cualquier\s+cosa))\b"),
-        "negociación inusualmente flexible",
+        "acepta casi cualquier trato",
     ),
 )
 

@@ -97,11 +97,23 @@ class InvoiceExtra(BaseModel):
     leido_de: Annotated[Literal["qr", "foto"], BeforeValidator(lambda v: "qr" if v == "qr" else "foto")] = "foto"
 
 
+class ListingIn(BaseModel):
+    """Lo que el comprador copió de un anuncio que no podemos abrir (Facebook, WhatsApp). Todo es opcional."""
+
+    marca: Annotated[str | None, _short(40)] = None
+    modelo: Annotated[str | None, _short(40)] = None
+    ano: int | None = Field(default=None, ge=1950, le=2100)
+    precio: Annotated[float | None, BeforeValidator(_amount)] = None
+    texto: Annotated[str | None, _short(6000)] = None
+
+
 class RepuveManual(BaseModel):
     """Resultado de REPUVE capturado manualmente por el usuario."""
 
-    is_stolen: bool
+    is_stolen: bool | None
     has_legal_status: bool | None = None
+    raw_status: str = "manual"
+    source: Literal["captura"] | None = None
     notes: str = ""
 
 
@@ -153,6 +165,8 @@ class RepuveResult(BaseModel):
     has_legal_status: bool | None = None
     raw_status: str | None = None
     error: str | None = None
+    # «captura»: se leyó de lo que subió el comprador, no de una consulta nuestra. El reporte lo dice así.
+    source: Literal["captura"] | None = None
     # scrape_stage = where in the pipeline this attempt ended.
     # Telemetry-only field — UI does not render it. Populated by the
     # scraper to support per-stage failure analysis (e.g. "are we

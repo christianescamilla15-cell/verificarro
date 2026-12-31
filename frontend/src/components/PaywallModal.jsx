@@ -1,22 +1,19 @@
 import { useRef, useState } from 'react'
 import { X, Lock, AlertTriangle, ShieldCheck } from 'lucide-react'
 import { api } from '../lib/api.js'
+import { cambiar, nombreDe } from '../lib/expediente.js'
+import { cuerpoDelReporte } from '../lib/reporte.js'
 import { registrar, visitante } from '../lib/seguimiento.js'
 import { useModalA11y } from '../hooks/useModalA11y.js'
+import LoQueTrae from './LoQueTrae.jsx'
 import WhatsAppButton from './WhatsAppButton.jsx'
 
 /**
- * Modal de desbloqueo. Recibe `report_id` y abre Mercado Pago.
- *
- * Pide email (para mandar el reporte) y opcional URL del anuncio
- * (para que el unlock incluya scrape de ML + análisis fotos + precio
- * comparado). Si no pegan URL, el unlock entrega el detalle de
- * REPUVE pero NO precio justo ni fotos IA.
+ * Pide el correo y abre Mercado Pago. Antes de cobrar manda todo lo que se juntó del auto (`cuerpoDelReporte`), porque
+ * el pago sólo lleva el id de ese registro: lo que no vaya ahí no sale en el reporte.
  */
-export default function PaywallModal({ reportId, conFactura = false, onClose }) {
+export default function PaywallModal({ auto, onClose }) {
   const [email, setEmail] = useState('')
-  const [listingUrl, setListingUrl] = useState('')
-  const [invoiceNumber, setInvoiceNumber] = useState('')
   const [tier, setTier] = useState('basic')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -30,19 +27,19 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
     e.preventDefault()
     setError(null)
     if (!email || !email.includes('@')) {
-      setError('Necesitamos tu email para mandarte el reporte.')
+      setError('Escribe tu correo: ahí te mandamos el reporte.')
       return
     }
     setLoading(true)
-    const res = await api.post('/api/payments/checkout', {
-      report_id: reportId,
+    const previo = await api.post('/api/scan/plate', cuerpoDelReporte(auto))
+    const res = previo.ok ? await api.post('/api/payments/checkout', {
+      report_id: previo.data.report_id,
       payer_email: email,
-      listing_url: listingUrl || null,
-      invoice_number: invoiceNumber.trim() || null,
+      listing_url: auto.anuncio?.liga || null,
       tier,
-      title_hint: listingUrl ? extractTitleHint(listingUrl) : null,
+      title_hint: nombreDe(auto).slice(0, 60),
       visitante: visitante(),
-    })
+    }) : previo
     setLoading(false)
     if (!res.ok) {
       setError(res.error || 'No pudimos iniciar el pago. Intenta de nuevo.')
@@ -57,6 +54,7 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
         res.data.polling_token,
       )
     } catch { /* localStorage en modo privado puede fallar — ignorable */ }
+    cambiar(auto.id, { pago: { ref: res.data.external_reference, reporteId: previo.data.report_id } })
     registrar('pago_iniciado', { monto: res.data.amount_mxn, moneda: 'MXN', plan: tier })
     window.location.href = res.data.init_point
   }
@@ -67,7 +65,7 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
         <div className="vin-scanner-header">
           <h2 id="paywall-modal-title">
             <Lock size={20} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />
-            Desbloquear reporte completo
+            Reporte completo
           </h2>
           <button onClick={onClose} className="close-btn" aria-label="Cerrar">
             <X size={22} />
@@ -76,7 +74,7 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
 
         <form onSubmit={handleUnlock} className="paywall-form">
           <label>
-            Email (te mandamos el reporte aquí)
+            Tu correo (ahí te llega el reporte)
             <input
               type="email" required
               placeholder="tu@email.com"
@@ -85,44 +83,10 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
             />
           </label>
 
-          <label>
-            URL del anuncio en Mercado Libre <span className="muted">(opcional)</span>
-            <input
-              type="url"
-              placeholder="https://auto.mercadolibre.com.mx/..."
-              value={listingUrl}
-              onChange={(e) => setListingUrl(e.target.value)}
-            />
-            <small className="muted">
-              Sin URL: REPUVE detallado + escaneo de VIN físico. Con URL:
-              además precio justo, análisis de fotos con IA, y banderas en
-              la descripción.
-            </small>
-          </label>
-
-          {conFactura ? (
-            <p className="muted small">
-              <ShieldCheck size={16} style={{ verticalAlign: '-3px', marginRight: 6 }} />
-              Ya tenemos tu factura: al pagar le preguntamos al SAT y el
-              resultado sale en tu reporte.
-            </p>
-          ) : (
-            <label>
-              Folio de la factura del auto <span className="muted">(opcional)</span>
-              <input
-                type="text"
-                maxLength={64}
-                placeholder="UUID CFDI o número de folio"
-                value={invoiceNumber}
-                onChange={(e) => setInvoiceNumber(e.target.value)}
-              />
-              <small className="muted">
-                Queda anotado en tu reporte para que lo compares con la
-                factura. Con sólo el folio el SAT no contesta: si quieres que
-                le preguntemos, escanea antes el código QR de la factura.
-              </small>
-            </label>
-          )}
+          <div>
+            <p>Con lo que llevas, trae:</p>
+            <LoQueTrae auto={auto} />
+          </div>
 
           <div className="tier-select">
             <label className={`tier ${tier === 'basic' ? 'active' : ''}`}>
@@ -133,7 +97,7 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
               />
               <div>
                 <strong>Básico — $49 MXN</strong>
-                <small>Reporte completo + escaneo VIN</small>
+                <small>El reporte completo y su PDF</small>
               </div>
             </label>
             <label className={`tier ${tier === 'premium' ? 'active' : ''}`}>
@@ -144,14 +108,14 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
               />
               <div>
                 <strong>Premium — $99 MXN</strong>
-                <small>Básico + soporte por WhatsApp</small>
+                <small>Lo mismo, y te ayudamos a leerlo</small>
               </div>
             </label>
           </div>
 
           <button type="submit" className="primary big" disabled={loading}>
             <Lock size={18} />
-            {loading ? 'Iniciando pago…' : 'Pagar y desbloquear'}
+            {loading ? 'Abriendo Mercado Pago…' : `Pagar $${tier === 'basic' ? 49 : 99}`}
           </button>
 
           {error && (
@@ -170,7 +134,7 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
                 Premium incluye soporte directo:
               </p>
               <div style={{ display: 'flex', justifyContent: 'center' }}>
-                <WhatsAppButton variant="inline" reportId={reportId} label="Vista previa del soporte WA" />
+                <WhatsAppButton variant="inline" label="Vista previa del soporte WA" />
               </div>
             </div>
           )}
@@ -178,10 +142,4 @@ export default function PaywallModal({ reportId, conFactura = false, onClose }) 
       </div>
     </div>
   )
-}
-
-function extractTitleHint(url) {
-  const match = url.match(/MLM-?\d+-([a-z0-9-]+)/i)
-  if (!match) return null
-  return match[1].replace(/-/g, ' ').slice(0, 60)
 }

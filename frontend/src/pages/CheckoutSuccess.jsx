@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
+import { guardarInforme } from '../lib/reporte.js'
 import Retro from '../components/Retro.jsx'
 import Spinner from '../components/Spinner.jsx'
 import ReportView from './Report.jsx'
@@ -19,6 +20,7 @@ export default function CheckoutSuccess() {
   const [paymentStatus, setPaymentStatus] = useState(null)
   const [report, setReport] = useState(null)
   const [token, setToken] = useState(null)
+  const [auto, setAuto] = useState(null) // el auto guardado al que pertenece este reporte, si está en este teléfono
   const [error, setError] = useState(null)
   const [attempts, setAttempts] = useState(0)
   const attemptsRef = useRef(0)  // MOD-006: leer attempts sin re-disparar effect
@@ -71,6 +73,7 @@ export default function CheckoutSuccess() {
       if (res.data.report_status === 'unlocked' && res.data.report_json) {
         // El token se conserva: lo pide la descarga del PDF, y borrarlo dejaba sin reporte a quien recargaba la página.
         setToken(pollingToken)
+        setAuto(guardarInforme(externalRef, res.data.report_json))
         setReport(res.data.report_json)
         return
       }
@@ -102,20 +105,20 @@ export default function CheckoutSuccess() {
 
   if (error) {
     return (
-      <div className="auth-card">
+      <main className="auth-card">
         <h1>⚠️ {error}</h1>
-        <a href="/" className="primary">Volver al inicio</a>
+        <a href="/autos" className="primary">Volver a mis autos</a>
         <Retro />
-      </div>
+      </main>
     )
   }
 
   if (report) {
-    return <ReportView reportData={report} pago={{ externalRef, token }} />
+    return <ReportView reportData={report} pago={{ externalRef, token }} auto={auto} />
   }
 
   return (
-    <div className="auth-card">
+    <main className="auth-card">
       <h1>{paymentStatus === 'paid' ? 'Generando tu reporte…' : 'Confirmando pago…'}</h1>
       <Spinner message={
         paymentStatus === 'paid'
@@ -126,6 +129,6 @@ export default function CheckoutSuccess() {
         Estado del pago: <strong>{paymentStatus || 'consultando…'}</strong>
         {' · '} Intento {attempts + 1} de {MAX_POLL_ATTEMPTS}
       </p>
-    </div>
+    </main>
   )
 }

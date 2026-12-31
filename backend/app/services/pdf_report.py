@@ -64,6 +64,8 @@ _RISK_COLORS = {
     RiskLevel.RED: colors.HexColor("#dc2626"),
 }
 
+_SEVERITY_LABELS = {"high": "Grave", "medium": "Por aclarar", "low": "Detalle"}
+
 _RISK_LABELS = {
     RiskLevel.GREEN: "RIESGO BAJO",
     RiskLevel.YELLOW: "PRECAUCIÓN",
@@ -89,11 +91,11 @@ def generate_pdf(report: Report) -> bytes:
     flow += _header(styles)
     flow += _score_block(report, styles)
     flow += _summary_block(report, styles)
-    flow += _listing_block(report, styles)
     flow += _repuve_block(report, styles)
-    flow += _vin_check_block(report, styles)
     flow += _invoice_block(report, styles)
+    flow += _vin_check_block(report, styles)
     flow += _price_block(report, styles)
+    flow += _listing_block(report, styles)
     flow += _cross_listings_block(report, styles)
     flow += _findings_block(report, styles)
     flow += _gob_mx_links_block(report, styles)
@@ -256,6 +258,8 @@ def _repuve_block(report: Report, styles: dict) -> list:
         msg = f"Sin reportes de robo · {legal}"
     else:
         msg = "REPUVE no consultado"
+    if r.source == "captura" and r.is_stolen is not None:
+        msg += " · según la captura que subiste"
 
     rows = [["Estatus", _safe(msg)]]
     if r.plate:
@@ -275,46 +279,46 @@ def _vin_check_block(report: Report, styles: dict) -> list:
     vc = report.vin_check
     d = vc.decoded
     rows = [
-        ["VIN escaneado", d.vin or "—"],
-        ["Marca decoded local", d.manufacturer or "—"],
-        ["Año decoded local", str(d.year) if d.year else "—"],
-        ["País fabricación (WMI)", d.country or "—"],
-        ["¿Coincide con anuncio?", "✓ Sí" if vc.matches_listing else "✗ NO COINCIDE"],
+        ["NIV", d.vin or "—"],
+        ["Marca", d.manufacturer or "—"],
+        ["Año", str(d.year) if d.year else "—"],
+        ["País donde se armó", d.country or "—"],
+        ["¿Es el del anuncio?", "Sí coincide" if vc.matches_listing else "NO COINCIDE"],
     ]
 
     # NHTSA enrichment (cuando viene)
     if d.nhtsa_found:
         rows.append(["", ""])  # separador visual
-        rows.append(["NHTSA — fabricante oficial", ""])
-        rows.append(["  Make oficial", _safe(d.nhtsa_make) or "—"])
-        rows.append(["  Model oficial", _safe(d.nhtsa_model) or "—"])
-        rows.append(["  Año modelo", str(d.nhtsa_model_year) if d.nhtsa_model_year else "—"])
+        rows.append(["Ficha del fabricante", ""])
+        rows.append(["  Marca", _safe(d.nhtsa_make) or "—"])
+        rows.append(["  Modelo", _safe(d.nhtsa_model) or "—"])
+        rows.append(["  Año", str(d.nhtsa_model_year) if d.nhtsa_model_year else "—"])
         rows.append(["  Carrocería", _safe(d.nhtsa_body_class) or "—"])
-        rows.append(["  Trim", _safe(d.nhtsa_trim) or "—"])
+        rows.append(["  Versión", _safe(d.nhtsa_trim) or "—"])
         rows.append(["  Cilindros", str(d.nhtsa_engine_cylinders) if d.nhtsa_engine_cylinders else "—"])
-        rows.append(["  Desplazamiento (L)", str(d.nhtsa_engine_displacement_l) if d.nhtsa_engine_displacement_l else "—"])
+        rows.append(["  Litros", str(d.nhtsa_engine_displacement_l) if d.nhtsa_engine_displacement_l else "—"])
         rows.append(["  Combustible", _safe(d.nhtsa_fuel_type) or "—"])
         rows.append(["  Transmisión", _safe(d.nhtsa_transmission) or "—"])
         rows.append(["  Tracción", _safe(d.nhtsa_drive_type) or "—"])
         rows.append(["  Puertas", str(d.nhtsa_doors) if d.nhtsa_doors else "—"])
         plant = ", ".join(filter(None, [d.nhtsa_plant_city, d.nhtsa_plant_country]))
         if plant:
-            rows.append(["  Planta", _safe(plant)])
+            rows.append(["  Se armó en", _safe(plant)])
 
     out = [
-        Paragraph("Verificación VIN físico", styles["section"]),
+        Paragraph("Lo que dice el NIV", styles["section"]),
         _kv_table(rows),
     ]
 
     # Alertas del VIN check (criticas para anti-clonado)
     if vc.alerts:
         out.append(Spacer(1, 4))
-        out.append(Paragraph("<b>Alertas del VIN:</b>", styles["body"]))
+        out.append(Paragraph("<b>Por aclarar:</b>", styles["body"]))
         for a in vc.alerts[:5]:
             sev = a.severity.upper()
             sev_color = {"HIGH": "#dc2626", "MEDIUM": "#d97706", "LOW": "#475569"}.get(sev, "#475569")
             out.append(Paragraph(
-                f'<font color="{sev_color}"><b>{sev}</b></font>: {_safe(a.message)}',
+                f'<font color="{sev_color}"><b>{_SEVERITY_LABELS[a.severity]}</b></font>: {_safe(a.message)}',
                 styles["body"],
             ))
     return out
@@ -327,13 +331,14 @@ def _invoice_block(report: Report, styles: dict) -> list:
         return []
 
     rows = [
-        ["Folio declarado", _safe(inv.invoice_number) or "—"],
-        ["UUID CFDI", _safe(inv.folio_fiscal_uuid) or "—"],
+        ["Folio fiscal", _safe(inv.folio_fiscal_uuid) or "—"],
     ]
+    if inv.invoice_number and inv.invoice_number != inv.folio_fiscal_uuid:
+        rows.append(["Folio que escribiste", _safe(inv.invoice_number)])
     if inv.rfc_emisor:
-        rows.append(["RFC Emisor", _safe(inv.rfc_emisor)])
+        rows.append(["RFC de quien facturó", _safe(inv.rfc_emisor)])
     if inv.rfc_receptor:
-        rows.append(["RFC Receptor", _safe(inv.rfc_receptor)])
+        rows.append(["RFC a quien se facturó", _safe(inv.rfc_receptor)])
     if inv.fecha:
         rows.append(["Fecha factura", inv.fecha.strftime("%Y-%m-%d") if inv.fecha else "—"])
     if inv.total_mxn:
@@ -360,7 +365,7 @@ def _invoice_block(report: Report, styles: dict) -> list:
         rows.append(["Estado SAT", "Sin revisar: hacen falta folio, los dos RFC y el total, o el SAT no contestó"])
 
     out = [
-        Paragraph("Factura del auto (CFDI)", styles["section"]),
+        Paragraph("La factura ante el SAT", styles["section"]),
         _kv_table(rows),
     ]
     if inv.notes:
@@ -389,14 +394,14 @@ def _price_block(report: Report, styles: dict) -> list:
         if p.delta_pct is not None else "—"
     )
     rows = [
-        ["Precio justo (mediana)", f"${p.fair_price_mxn:,.0f} MXN"],
+        ["Lo normal", f"${p.fair_price_mxn:,.0f} MXN"],
         [
-            "Rango p10-p90",
+            "La mayoría está entre",
             f"${p.range_low_mxn:,.0f} – ${p.range_high_mxn:,.0f} MXN"
             if p.range_low_mxn and p.range_high_mxn else "—",
         ],
-        ["Delta vs anuncio", Paragraph(delta_text, styles["body"])],
-        ["Comparables analizados", str(p.comparables_count)],
+        ["Diferencia de éste", Paragraph(delta_text, styles["body"])],
+        ["Autos comparados", str(p.comparables_count)],
         ["Fuentes", _safe(", ".join(p.sources)) or "—"],
     ]
     return [
@@ -412,10 +417,9 @@ def _cross_listings_block(report: Report, styles: dict) -> list:
         return []
 
     out = [
-        Paragraph("Otros marketplaces — el mismo modelo", styles["section"]),
+        Paragraph("Autos parecidos en otras páginas", styles["section"]),
         Paragraph(
-            f"Encontramos {len(cls)} listing(s) similares en otros sitios MX. "
-            "Compara precios y verifica si el vendedor está cross-posteando.",
+            "Compara los precios y fíjate si es el mismo auto con otro vendedor.",
             styles["muted"],
         ),
         Spacer(1, 4),
@@ -446,20 +450,20 @@ def _cross_listings_block(report: Report, styles: dict) -> list:
 
 
 def _findings_block(report: Report, styles: dict) -> list:
-    out: list = [Paragraph("Banderas y hallazgos", styles["section"])]
+    out: list = [Paragraph("Señales de alerta", styles["section"])]
     out += _findings_subsection(
         "Descripción del anuncio", report.description_findings, styles,
         get_text=lambda f: f.excerpt,
     )
     out += _findings_subsection(
-        "Fotos analizadas con IA", report.photo_findings, styles,
+        "Fotos del anuncio", report.photo_findings, styles,
         get_text=lambda f: f"Foto #{f.photo_index + 1}: {f.note}",
     )
     # EXIF findings (Quick win 2)
     exif = getattr(report, "exif_findings", []) or []
     if exif:
         out += _findings_subsection(
-            "Forensia EXIF (metadata de fotos)", exif, styles,
+            "Datos ocultos de las fotos", exif, styles,
             get_text=lambda f: f"Foto #{f.photo_index + 1}: {f.note}",
         )
     out += _findings_subsection(

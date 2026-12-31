@@ -22,7 +22,7 @@ function detectIsMobile() {
  * y obtener resultado parseado.
  *
  * Flow esperado del usuario:
- * 1. Hizo click en "Abrir REPUVE oficial" (boton de PreviewReport)
+ * 1. Abrió REPUVE desde la guía (`Revisar.jsx`)
  * 2. Resolvio el captcha en el portal y vio el modal de resultado
  * 3. Tomo una captura (boton fisico de screenshot del celular)
  * 4. Vuelve a Verificarro y sube la captura aqui
@@ -118,13 +118,12 @@ export default function RepuveScreenshotUploader({
       // Casos de error claros que el user puede corregir.
       if (data.raw_status === 'screenshot_no_modal') {
         setError(
-          'No vimos un modal REPUVE en la captura. Toma la foto cuando '
-          + 'el resultado ya este en pantalla, despues de hacer "Buscar".',
+          'No vimos el resultado de REPUVE en el archivo. Súbelo después de tocar «Buscar», '
+          + 'cuando el resultado ya esté en pantalla.',
         )
       } else if (data.raw_status === 'screenshot_not_repuve') {
         setError(
-          'La captura no parece ser de repuve.gob.mx. Verifica que '
-          + 'estes en el portal oficial.',
+'Eso no parece ser de repuve.gob.mx. Revisa que estés en la página oficial.',
         )
       } else if (data.raw_status === 'no_encontrado') {
         // Esto es un resultado VALIDO del parser (REPUVE dice no encontrado).
@@ -148,8 +147,8 @@ export default function RepuveScreenshotUploader({
       <div className="repuve-uploader-header">
         <strong>
           {isMobile
-            ? 'Paso 4 — Sube el PDF de REPUVE'
-            : 'Paso 4 — Sube el PDF o captura del resultado'}
+            ? 'Sube el PDF de REPUVE'
+            : 'Sube el PDF o captura del resultado'}
         </strong>
         {onCancel && (
           <button
@@ -169,9 +168,8 @@ export default function RepuveScreenshotUploader({
       {isMobile ? (
         <p className="repuve-uploader-desc">
           <FileText size={14} strokeWidth={2.4} aria-hidden="true" />{' '}
-          En REPUVE móvil: pulsa el botón <strong>"Exportar a PDF"</strong> al
-          final del modal de resultado (las capturas no funcionan en móvil,
-          REPUVE las bloquea por seguridad). Súbelo aquí.
+          Abajo del resultado, toca <strong>«Exportar a PDF»</strong> y súbelo aquí. En el celular REPUVE no
+          deja tomar capturas.
         </p>
       ) : (
         <p className="repuve-uploader-desc">
@@ -227,8 +225,7 @@ export default function RepuveScreenshotUploader({
       {stage === 'success' && (
         <div className="repuve-uploader-status repuve-uploader-success">
           <CheckCircle2 size={32} strokeWidth={2.4} />
-          <strong>Captura procesada</strong>
-          <p>El resultado oficial ya esta en tu reporte.</p>
+          <strong>Listo, ya lo leímos</strong>
           {warning && (
             <small className="repuve-uploader-warning">{warning}</small>
           )}

@@ -52,7 +52,7 @@ from app.analyzers.rules_version import current_rules_version
 from app.config import get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus
 from app.db.session import get_session_factory
-from app.models.report import AnalyzeRequest, InvoiceExtra, ManualListing, PhotoFinding, Source
+from app.models.report import AnalyzeRequest, InvoiceExtra, ManualListing, PhotoFinding, RepuveManual, Source
 from app.services import photo_dedup
 from app.services.email import send_report_email
 from app.services.pdf_report import generate_pdf
@@ -438,7 +438,7 @@ async def _apply_photo_dedup(
         ))
     if matches:
         # Re-correr scoring para integrar los nuevos findings
-        scoring.populate(report)
+        scoring.populate_for_delivery(report)
         logger.warning(
             "Photo dedup: %d fotos recicladas detectadas", len(matches)
         )
@@ -484,29 +484,43 @@ def _build_analyze_request(
             if extra.keys() - {"leido_de"}:
                 invoice_extra = extra
 
+    saved_report = (preview.report_json or {}) if preview else {}
+    repuve_manual = None
+    repuve = saved_report.get("repuve") or {}
+    if repuve.get("queried") and repuve.get("source") == "captura":
+        # Lo que el comprador ya consultó y subió: antes se perdía y el reporte pagado decía «pendiente».
+        repuve_manual = RepuveManual(
+            is_stolen=repuve.get("is_stolen"), has_legal_status=repuve.get("has_legal_status"),
+            raw_status=repuve.get("raw_status") or "manual", source="captura",
+        )
+
     if payment.listing_url:
         return AnalyzeRequest(
             url=payment.listing_url,  # type: ignore[arg-type]
+            repuve_manual=repuve_manual,
             source=Source.MERCADOLIBRE,
             plate=plate,
             vin=vin,
             invoice_number=invoice_number,
             invoice_extra=invoice_extra,
         )
+    ad = saved_report.get("listing") or {}
     return AnalyzeRequest(
         source=Source.MANUAL,
+        repuve_manual=repuve_manual,
         plate=plate,
         vin=vin,
         invoice_number=invoice_number,
         invoice_extra=invoice_extra,
         manual_listing=ManualListing(
-            title="(escaneado por placa, sin URL del anuncio)",
-            price_mxn=0,
-            year=0,
-            make="",
-            model="",
+            title=ad["title"] if ad.get("make") else "(escaneado por placa, sin URL del anuncio)",
+            price_mxn=ad.get("price_mxn") or 0,
+            year=ad.get("year") or 0,
+            make=ad.get("make") or "",
+            model=ad.get("model") or "",
             kilometers=0,
             location="",
+            description=ad.get("description") or "",
         ),
     )
 

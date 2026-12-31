@@ -31,10 +31,10 @@ export default function AuthVerify() {
 
   if (error) {
     return (
-      <div className="auth-card">
+      <main className="auth-card">
         <h1>⚠️ {error}</h1>
         <a href="/login" className="primary big">Pedir link nuevo</a>
-      </div>
+      </main>
     )
   }
   return <Spinner message="Verificando tu link…" />

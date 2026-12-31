@@ -24,14 +24,17 @@ nativa Python 3.10+ sin el future import.
 """
 
 import logging
+import re
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
+from app.analyzers.plates import normalize_plate
 from app.models.report import RepuveResult
 from app.rate_limit import limiter
 from app.scrapers.repuve import parse_response
+from app.services.repuve_sello import seal
 from app.services.repuve_screenshot_ocr import (
     looks_like_repuve_text,
     scan_repuve_screenshot,
@@ -85,6 +88,8 @@ class ScreenshotResponse(BaseModel):
     parser: Literal["screenshot_ocr"] = "screenshot_ocr"
     ocr_confidence: Literal["low", "medium", "high"] = "low"
     ocr_notes: str = ""
+    # Se devuelve en `/api/scan/plate` para que este resultado llegue al reporte (ver repuve_sello.py).
+    sello: str | None = None
 
 
 @router.post("/screenshot", response_model=ScreenshotResponse)
@@ -166,7 +171,16 @@ async def screenshot_result(
             ocr_notes=ocr.notes,
         )
 
-    # Caso 3: parser canonico hace el resto. Pasamos el texto plano
+    # Caso 3: es de REPUVE, pero de otro auto: la captura equivocada, o la de alguien que quiere pasarla por buena.
+    other = _other_car(ocr.text, plate=body.plate, vin=body.vin)
+    if other:
+        return ScreenshotResponse(
+            queried=False, plate=body.plate, vin=body.vin, raw_status="screenshot_otro_auto",
+            error=f"La captura es de {other}, no de este auto. Vuelve a consultar con la placa o el NIV correctos.",
+            ocr_confidence=ocr.confidence, ocr_notes=ocr.notes,
+        )
+
+    # Caso 4: parser canonico hace el resto. Pasamos el texto plano
     # — `parse_response()` corre `_strip_html` que es no-op si no hay
     # tags HTML, asi que funciona igual con texto puro.
     result: RepuveResult = parse_response(
@@ -186,6 +200,21 @@ async def screenshot_result(
         error=result.error,
         ocr_confidence=ocr.confidence,
         ocr_notes=ocr.notes,
+        sello=seal(result) if result.queried else None,
     )
+
+
+_PLATE_LABEL = re.compile(r"\bPLACAS?\b[ \t:#.]*([A-Z0-9][A-Z0-9-]{3,9})")
+_VIN_LABEL = re.compile(r"\b(?:NIV|VIN)\b[ \t:#.]*([A-Z0-9]{17})\b")
+
+
+def _other_car(text: str, *, plate: str | None, vin: str | None) -> str | None:
+    """Placa o NIV rotulado en la captura cuando NO es el que se consultó. Si no hay con qué comparar, None."""
+    text = text.upper()
+    for expected, label in ((plate, _PLATE_LABEL), (vin, _VIN_LABEL)):
+        seen = [v for v in map(normalize_plate, label.findall(text)) if any(c.isdigit() for c in v)]
+        if expected and seen and normalize_plate(expected) not in seen:
+            return seen[0]
+    return None
 
 
