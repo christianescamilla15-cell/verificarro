@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   ScanLine, ShieldCheck, Zap, Lock, Camera, Eye, FileText,
   Copy, TrendingUp, ImageOff, AlertTriangle, CheckCircle2,
   Fingerprint, Search,
 } from 'lucide-react'
+import InstalarApp from '../components/InstalarApp.jsx'
 import PlateScanner from '../components/PlateScanner.jsx'
 
 /**
@@ -22,7 +23,9 @@ import PlateScanner from '../components/PlateScanner.jsx'
  */
 export default function Landing() {
   const navigate = useNavigate()
-  const [scannerOpen, setScannerOpen] = useState(false)
+  // El acceso directo «Escanear» de la app instalada abre `/?escanear=1`.
+  const [params] = useSearchParams()
+  const [scannerOpen, setScannerOpen] = useState(params.get('escanear') === '1')
 
   function handleScanResult(data) {
     navigate(`/preview/${data.report_id}`, { state: { initial: data } })
@@ -45,6 +48,10 @@ export default function Landing() {
           y consulta REPUVE. Desbloquea el reporte completo desde $49 MXN.
         </p>
         <p className="subtag">
+          <strong>¿Tienes la factura?</strong> Escanea su código QR y en el
+          reporte te decimos qué contesta el SAT.
+        </p>
+        <p className="subtag">
           Análisis con IA del anuncio, precio justo del mercado y la única
           herramienta MX que detecta clonación de placa al ver el auto.
         </p>
@@ -61,6 +68,7 @@ export default function Landing() {
             <Lock size={12} />
             Sin registro previo · Pago solo al desbloquear
           </p>
+          <InstalarApp />
         </div>
       </section>
 

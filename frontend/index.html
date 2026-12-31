@@ -25,6 +25,8 @@
           }
         } catch (_) { /* localStorage puede fallar en privado */ }
       })();
+      // El navegador ofrece instalar una sola vez y a veces antes de que cargue la página: se guarda para el botón.
+      window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__instalar = e; });
     </script>
 
     <!-- ===== Primary SEO ===== -->
@@ -81,11 +83,12 @@
     <!-- ===== Apple ===== -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Verificarro" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
 
     <!-- ===== Favicon ===== -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
 
     <!-- ===== Fonts ===== -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />

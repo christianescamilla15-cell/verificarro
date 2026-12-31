@@ -20,6 +20,17 @@ falla() { echo "  FALLA $1"; fallas=$((fallas + 1)); }
 
 echo "humo: API ${API}"
 
+# Si no hay servidor detrás, Render lo dice en un encabezado: suspend (suspendido), no-server (caído o sin arrancar)…
+primera="$(curl -sS -D - --max-time "$TIMEOUT" "${API}/health" 2>&1 | tr -d '\r')"
+motivo="$(printf '%s' "$primera" | sed -n 's/^x-render-routing: *//Ip')"
+echo "  info  $(printf '%s' "$primera" | head -1) ${motivo:+· render dice: ${motivo}}"
+case "$motivo" in
+  *suspend*)
+    printf '%s\n' "$primera" | sed 's/<[^>]*>//g' | grep -iE "suspend" | head -3
+    falla "el servicio está SUSPENDIDO en Render: hay que reactivarlo en su panel"
+    exit 1 ;;
+esac
+
 if [ -n "${HUMO_COMMIT:-}" ]; then
   for _ in $(seq 1 60); do
     curl -fsS --max-time "$TIMEOUT" "${API}/health" 2>/dev/null | grep -q "\"commit\":\"${HUMO_COMMIT}\"" && break
