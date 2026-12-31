@@ -15,6 +15,7 @@ Función pura. Estrategia:
 Notas:
 
 - Si el listing tiene 0 km (auto nuevo), no aplicamos filtro de kms.
+- Sin el año del anuncio no hay estimado: cambia demasiado el precio.
 - Si no hay comparables tras el filtro más laxo, devolvemos un
   `PriceEstimate` con `comparables_count=0` y `fair_price_mxn=None`.
 """
@@ -89,8 +90,7 @@ def _apply_ladder(
 
 
 def _year_match(target: int, candidate: int, band: int) -> bool:
-    if target <= 0:
-        return True
+    # Sin año (0) no coincide ninguno, a propósito: un Civic 2006 se comparaba con los de 2006 a 2023 y salía «68 % abajo».
     return abs(candidate - target) <= band
 
 

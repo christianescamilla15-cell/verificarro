@@ -1,12 +1,55 @@
+import re
 from datetime import UTC, datetime
 from enum import Enum
 from typing import Annotated, Literal
 
 from pydantic import AliasChoices, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl
 
+from app.analyzers.vin_decoder import normalize_vin
+
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+# Lo opcional que llega mal escrito se recorta o se vacía: un dato raro no debe tirar la petición completa.
+def short_text(limit: int) -> BeforeValidator:
+    return BeforeValidator(lambda v: (str(v).strip()[:limit] or None) if isinstance(v, str | int) else None)
+
+
+def _amount(value: object) -> float | None:
+    try:
+        amount = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return amount if 0 < amount < 1e9 else None
+
+
+def _model_year(value: object) -> int | None:
+    """Año modelo, o None si no se entiende. «18» es 2018 y «98» es 1998: ningún auto en venta es de 1918."""
+    text = str(value).strip().removesuffix(".0") if isinstance(value, str | int | float) else ""
+    newest = datetime.now(UTC).year + 1
+    if not text.isascii() or not text.isdigit():
+        return None
+    year = int(text[:5])
+    if len(text) == 2:
+        year += 2000 if year <= newest - 2000 else 1900
+    return year if 1950 <= year <= newest else None
+
+
+def _ad_text(value: object) -> str | None:
+    """Texto del anuncio. Una liga sola no trae nada que revisar."""
+    text = value.strip()[:6000] if isinstance(value, str) else ""
+    return text if re.sub(r"https?://\S+", "", text).strip() else None
+
+
+def _scanned_vin(value: object) -> str | None:
+    vin = normalize_vin(value) if isinstance(value, str) else ""
+    return vin if len(vin) == 17 else None
+
+
+ScannedVin = Annotated[str | None, BeforeValidator(_scanned_vin)]
+only_dict = BeforeValidator(lambda v: v if isinstance(v, dict) else None)
 
 
 class Source(str, Enum):
@@ -41,7 +84,8 @@ class AnalyzeRequest(BaseModel):
 
     url: HttpUrl | None = None
     plate: str | None = Field(default=None, description="Placa para REPUVE")
-    vin: str | None = Field(default=None, description="NIV (VIN) para REPUVE")
+    vin: str | None = Field(default=None, description="NIV (VIN) de los papeles")
+    niv_auto: ScannedVin = Field(default=None, description="NIV leído en el auto, para compararlo con el de los papeles")
     invoice_number: str | None = Field(
         default=None,
         max_length=64,
@@ -64,18 +108,6 @@ class AnalyzeRequest(BaseModel):
     )
 
 
-def _short(limit: int) -> BeforeValidator:
-    return BeforeValidator(lambda v: (str(v).strip()[:limit] or None) if isinstance(v, str | int) else None)
-
-
-def _amount(value: object) -> float | None:
-    try:
-        amount = float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return None
-    return amount if 0 < amount < 1e9 else None
-
-
 class InvoiceExtra(BaseModel):
     """Factura leída en el escaneo; la página la devuelve junto con la placa o el NIV.
 
@@ -84,27 +116,39 @@ class InvoiceExtra(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    folio_fiscal_uuid: Annotated[str | None, _short(36)] = None
-    rfc_emisor: Annotated[str | None, _short(13)] = None
-    rfc_receptor: Annotated[str | None, _short(13)] = None
-    fecha: Annotated[str | None, _short(32)] = None
+    folio_fiscal_uuid: Annotated[str | None, short_text(36)] = None
+    rfc_emisor: Annotated[str | None, short_text(13)] = None
+    rfc_receptor: Annotated[str | None, short_text(13)] = None
+    fecha: Annotated[str | None, short_text(32)] = None
     total: Annotated[float | None, BeforeValidator(_amount)] = None
-    marca: Annotated[str | None, _short(60)] = None
-    modelo: Annotated[str | None, _short(60)] = None
+    marca: Annotated[str | None, short_text(60)] = None
+    modelo: Annotated[str | None, short_text(60)] = None
     # El lector con IA lo llama de varias formas según la foto.
-    ano: Annotated[str | None, _short(4)] = Field(default=None, validation_alias=AliasChoices("ano", "anio", "año"))
-    niv: Annotated[str | None, _short(24)] = None
+    ano: Annotated[str | None, short_text(4)] = Field(default=None, validation_alias=AliasChoices("ano", "anio", "año"))
+    niv: Annotated[str | None, short_text(24)] = None
     leido_de: Annotated[Literal["qr", "foto"], BeforeValidator(lambda v: "qr" if v == "qr" else "foto")] = "foto"
 
 
 class ListingIn(BaseModel):
     """Lo que el comprador copió de un anuncio que no podemos abrir (Facebook, WhatsApp). Todo es opcional."""
 
-    marca: Annotated[str | None, _short(40)] = None
-    modelo: Annotated[str | None, _short(40)] = None
-    ano: int | None = Field(default=None, ge=1950, le=2100)
+    marca: Annotated[str | None, short_text(40)] = None
+    modelo: Annotated[str | None, short_text(40)] = None
+    ano: Annotated[int | None, BeforeValidator(_model_year)] = None
     precio: Annotated[float | None, BeforeValidator(_amount)] = None
-    texto: Annotated[str | None, _short(6000)] = None
+    texto: Annotated[str | None, BeforeValidator(_ad_text)] = None
+
+    def as_listing(self, saved: dict | None = None) -> dict[str, object]:
+        """Sólo lo que sí trae, con los nombres de `ListingData`. El título se arma junto con lo que ya se sabía."""
+        fields = {
+            "make": self.marca, "model": self.modelo, "year": self.ano, "price_mxn": self.precio,
+            "description": self.texto,
+        }
+        given: dict[str, object] = {name: value for name, value in fields.items() if value}
+        if given.keys() & {"make", "model", "year"}:
+            car = {**(saved or {}), **given}
+            given["title"] = " ".join(str(car[name]) for name in ("make", "model", "year") if car.get(name))
+        return given
 
 
 class RepuveManual(BaseModel):
@@ -114,6 +158,9 @@ class RepuveManual(BaseModel):
     has_legal_status: bool | None = None
     raw_status: str = "manual"
     source: Literal["captura"] | None = None
+    # Con `source="captura"`, sólo la placa o el NIV que se vio en ella.
+    plate: str | None = None
+    vin: str | None = None
     notes: str = ""
 
 
@@ -398,6 +445,11 @@ class Report(BaseModel):
     cross_listings: list[CrossListingModel] = Field(default_factory=list)
     invoice: InvoiceData | None = None
     questions_for_seller: list[str] = Field(default_factory=list)
+    # NIV leído en el auto. `vin_check` lo compara con el de los papeles.
+    niv_auto: str | None = None
+    # Lo que no se pudo revisar y por qué, por parte del reporte: robo, factura, anuncio, precio, fotos, vendedor.
+    # Una parte sin hallazgos que está aquí NO es «sin señales».
+    sin_revisar: dict[str, str] = Field(default_factory=dict)
     generated_at: datetime = Field(default_factory=_utc_now)
     # Versión del modelo de reglas que calculó este reporte (`app/analyzers/rules_version.py`).
     rules_version: str | None = None

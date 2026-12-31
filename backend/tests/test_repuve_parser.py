@@ -88,6 +88,50 @@ def test_parse_response_situacion_legal_irregular() -> None:
 
 
 # ---------------------------------------------------------------------------
+# Hojas con más de un resultado y otras formas de decir que no (textos inventados: falta comprobar con un PDF real)
+
+
+@pytest.mark.parametrize("texto", [
+    "FISCALÍA: Sin reporte de robo. OCRA: Con reporte de robo vigente",
+    "OCRA: Con reporte de robo. FISCALÍA: Sin reporte de robo",
+    "FISCALÍA\nSin reporte de robo\nOCRA\nReporte de robo vigente",
+    "Sin reporte\nReporte de robo activo",
+    "Fiscalía: Con reporte. OCRA: Sin reporte",
+    "<div>Sin reporte de robo</div><div>Con <b>reporte</b> de robo</div>",
+    "No se encontró el vehículo en el padrón. OCRA: con reporte de robo vigente",
+    "Reporte de robo: SÍ", "Reporte de robo No. 123/2023 Fiscalía de Jalisco", "Reportado como robado",
+    "Averiguación previa por robo 2023",
+])
+def test_una_sola_marca_de_robo_gana(texto: str) -> None:
+    result = parse_response(texto, plate="ABC123D")
+    assert (result.is_stolen, result.raw_status) == (True, "robado")
+
+
+@pytest.mark.parametrize("texto", [
+    "Este vehículo no cuenta con reporte de robo", "NO CUENTA CON REPORTE DE\nROBO", "No tiene reporte de robo",
+    "No se encontraron reportes de robo", "No se encontró ningún reporte de robo", "No existe registro de robo",
+    "No presenta reportes", "Sin reporte de robo vigente", "Reporte de robo: NO", "Reporte de robo:\nNo",
+    "Vehículo no reportado como robado", "Sin averiguación previa por robo",
+    "REPORTE DE ROBO\nFiscalía: Sin reporte\nOCRA: Sin reporte",
+    "Sin reporte de robo. En caso de que el vehículo tenga reporte de robo, acuda a la fiscalía.",
+    "Consulta en la base de vehículos robados. Sin reporte de robo",
+])
+def test_decir_que_no_de_otra_forma_no_es_robo(texto: str) -> None:
+    result = parse_response(texto, plate="ABC123D")
+    assert (result.is_stolen, result.raw_status, result.queried) == (False, "sin_reportes", True)
+
+
+def test_si_una_parte_dice_que_no_y_otra_no_se_entiende_no_se_da_por_limpio() -> None:
+    result = parse_response("Sin reporte de robo\nReporte de robo: No. 123/2023", plate="ABC123D")
+    assert (result.is_stolen, result.queried, result.raw_status) == (None, False, "no_concluyente")
+
+
+def test_no_estar_en_el_padron_no_es_estar_limpio() -> None:
+    result = parse_response("Vehículo no se encuentra registrado. Sin reporte de robo", plate="ABC123D")
+    assert (result.is_stolen, result.raw_status) == (None, "no_encontrado")
+
+
+# ---------------------------------------------------------------------------
 # Normalization + validation
 
 

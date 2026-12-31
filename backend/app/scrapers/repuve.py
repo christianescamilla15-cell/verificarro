@@ -39,6 +39,7 @@ import os
 import random
 import re
 import time
+import unicodedata
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -1296,11 +1297,12 @@ def parse_response(
     _ = captcha_used  # parámetro reservado para audit de costos en D7
     """HTML del modal de REPUVE → `RepuveResult` normalizado.
 
-    El portal no expone JSON; respondemos a la presencia de tres bloques:
+    El portal no expone JSON. La hoja puede traer varios resultados (Fiscalía, OCRA); manda el peor:
 
-    - "robo" / "vehículo robado" → `is_stolen=True`
-    - "sin reportes" / "no presenta reportes" → `is_stolen=False`
-    - "no se encontr" → vehículo no en base (nunca registrado / placa rara)
+    1. Una sola mención de que SÍ tiene reporte de robo → `is_stolen=True`, diga lo que diga el resto.
+    2. «No se encontró» el vehículo → no está en la base (nunca registrado / placa rara).
+    3. Menciones claras de que no tiene, junto a otra que no se entiende → no concluyente, nunca «limpio».
+    4. Sólo menciones de que no tiene → `is_stolen=False`.
     """
     text = _strip_html(html).lower()
 
@@ -1318,38 +1320,22 @@ def parse_response(
             scrape_stage="modal_empty",
         )
 
-    not_found_markers = (
-        "no se encontr",
-        "no se encuentra",
-        "sin información",
-        "sin informacion",
-        "no existe registro",
-    )
-    sin_reportes_markers = (
-        "sin reportes",
-        "no presenta reportes",
-        "no se reporta",
-        "sin reporte de robo",
-    )
-    robado_markers = (
-        "vehículo robado",
-        "vehiculo robado",
-        "reporte de robo activo",
-        "reporte de robo vigente",
-        "presenta reporte de robo",
-    )
-
-    if any(m in text for m in not_found_markers):
-        raw_status = "no_encontrado"
-        error = "Vehículo no encontrado en REPUVE"
-    elif any(m in text for m in sin_reportes_markers):
-        # Importante: "sin reportes" debe chequearse ANTES que "robo" porque
-        # "sin reportes de robo" contiene "robo" como substring.
-        is_stolen = False
-        raw_status = "sin_reportes"
-    elif any(m in text for m in robado_markers) or "robo" in text:
+    said, rest = _read_theft(html)
+    if "si" in said:
         is_stolen = True
         raw_status = "robado"
+    elif any(m in rest for m in ("no se encontr", "no se encuentra", "sin informacion", "no existe registro")):
+        raw_status = "no_encontrado"
+        error = "Vehículo no encontrado en REPUVE"
+    elif {"no", "dudoso"} <= said:
+        raw_status = "no_concluyente"
+        error = "No queda claro si tiene reporte de robo. Léelo en la hoja de REPUVE o consulta otra vez."
+    elif "dudoso" in said:
+        is_stolen = True
+        raw_status = "robado"
+    elif "no" in said:
+        is_stolen = False
+        raw_status = "sin_reportes"
 
     if "situación legal" in text or "situacion legal" in text:
         # "irregular" contiene "regular"; chequearlo primero.
@@ -1384,6 +1370,63 @@ def parse_response(
         error=error,
         scrape_stage=stage,
     )
+
+
+_INLINE_TAG = re.compile(r"</?(?:a|b|i|u|em|strong|span|font|small)\b[^>]*>", re.IGNORECASE)
+_THEFT = re.compile(r"\b(?:reportes?\b(?!\s+(?:\w+\s+){0,4}rob[oa])|rob(?:os?|ad[oa]s?)\b)")
+_WHAT = (
+    r"(?:reportes?|denuncias?|registros?|antecedentes?|avisos?|averiguacion(?:es)?(?:\s+previas?)?|informacion|indicios"
+    r"|carpetas?(?:\s+de\s+investigacion)?)"
+)
+# Lo que puede ir entre «sin» o «tiene» y «robo»: «ningún reporte vigente ante la fiscalía de». Un solo sustantivo: en
+# «sin reporte · reporte de robo vigente» lo primero no niega lo segundo.
+_LINK = (
+    rf"(?:(?:ningun|algun|un)\s+)?(?:{_WHAT}\s+)?(?:(?:vigentes?|activos?|previos?)\s+)?"
+    r"(?:(?:ante|en)\s+(?:la\s+|el\s+)?\w+\s+)?"
+    r"(?:(?:de|del|por|como|sobre|relacionad[oa]s?\s+con|reportad[oa]|registrad[oa]|el|la|su)\s+)*$"
+)
+_DENIES = re.compile(
+    r"\b(?:sin|ningun|libre\s+de|no(?:\s+se)?(?:\s+(?:cuenta(?:n)?\s+con|tiene(?:n)?|presenta(?:n)?|exist\w+|hay|posee|aparece"
+    r"|muestra|figura|es|esta|fue|ha\s+sido|report\w+|registr\w+|encontr\w+|encuentra\w*|localiz\w+|detect\w+"
+    rf"|identific\w+))?)\s+{_LINK}"
+)
+_AFFIRMS = re.compile(rf"\b(?:con|presenta|tiene|registra|existen?|hay)\s+{_LINK}")
+_DENIES_AFTER = re.compile(
+    r"(?:\s+\w+){0,6}\s*[:–-]\s*(?:sin\s+(?:reportes?|registros?|denuncias?)|ningun[oa]?|negativo|0\b"
+    r"|no\b(?!\.?\s*\d|\.?\s+de\b|\s+(?:disponible|aplica|se\s+pudo)))|\s+no(?!\.?\s*\d|\.?\s+de\b)(?=\s*(?:$|[.,;|\n]))"
+)
+_AFFIRMS_AFTER = re.compile(
+    r"\s+(?:vigente|activo|positivo|confirmado)\b|(?:\s+\w+){0,6}\s*[:–-]\s*(?:si\b|positivo|vigente|activo|con\s+reporte)"
+)
+# «En caso de que el vehículo tenga reporte de robo…» explica la consulta; no dice nada de este auto.
+_CONDITIONAL = re.compile(
+    r"\b(?:en\s+caso\s+de|si\s+(?:el|la|su|tu|un)|cuando|para\s+(?:saber|verificar|conocer|consultar))\b[^.;\n]*$"
+)
+_TITLE = re.compile(rf"(?:^|\n)\s*(?:{_WHAT}\s+(?:de|por)\s+)?$")
+
+
+def _read_theft(html: str) -> tuple[set[str], str]:
+    """Qué dice cada mención de robo («si», «no», «dudoso») y el texto que queda al quitar las negadas."""
+    text = re.sub(r"<[^>]+>", "\n", _INLINE_TAG.sub(" ", html)).lower()
+    text = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+    text = re.sub(r"\s*\n\s*", "\n", re.sub(r"[^\S\n]+", " ", text)).strip()
+    said, rest, end = set(), "", 0
+    for mention in _THEFT.finditer(text):
+        # Basta lo de junto: sin este tope, un texto larguísimo tardaría de más.
+        before, after = text[max(end, mention.start() - 160):mention.start()], text[mention.end():mention.end() + 160]
+        generic = mention.group().startswith("report")
+        denied = _DENIES.search(before)
+        if denied or _DENIES_AFTER.match(after):
+            said.add("no")
+            rest += text[end:mention.start() - (len(before) - denied.start() if denied else 0)]
+            end = mention.end()
+        elif _CONDITIONAL.search(before) or mention.group().endswith("s") and not generic:
+            continue  # «vehículos robados» habla de la base de datos
+        elif _AFFIRMS_AFTER.match(after) or _AFFIRMS.search(before) or mention.group() in ("robado", "robada"):
+            said.add("si")
+        elif not generic and not (_TITLE.search(before) and re.match(r"\s*:?\s*(?:\n|$)", after)):
+            said.add("dudoso")
+    return said, rest + text[end:]
 
 
 def _strip_html(html: str) -> str:

@@ -1,4 +1,4 @@
-"""Comparador del VIN escaneado contra los datos del anuncio.
+"""Comparador del NIV contra los datos del anuncio y contra el NIV leído en el auto.
 
 Función pura: VIN string + ListingData + RepuveResult opcional → resultado
 con `matches` boolean y `alerts` lista. Sin red, sin API.
@@ -7,7 +7,8 @@ con `matches` boolean y `alerts` lista. Sin red, sin API.
 
 | Comparación                              | Tolerancia    | Severidad si falla |
 |------------------------------------------|---------------|--------------------|
-| Marca decoded vs `listing.make`          | aliases OK    | high               |
+| Marca del NIV vs `listing.make`          | hermanas OK   | high; medium si alguna marca no es segura |
+| NIV de los papeles vs NIV del auto       | exacto        | high; medium con 1-2 letras distintas |
 | Año decoded vs `listing.year`            | ±1 año        | medium             |
 | VIN escaneado vs VIN en descripción      | exacto        | high               |
 | VIN escaneado vs `repuve_manual.vin`     | exacto        | high               |
@@ -29,11 +30,12 @@ reporte.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal
 
-from app.analyzers.vin_decoder import VinDecoded, decode, normalize_vin
+from app.analyzers.makes import same_make
+from app.analyzers.vin_decoder import VinDecoded, compare_vins, decode, make_is_certain, normalize_vin
 from app.models.report import ListingData, RepuveResult
 from app.services.nhtsa import NhtsaDecodeResult, decode_vin as nhtsa_decode
 
@@ -79,6 +81,12 @@ def check(
             vin_in_description=_extract_vin_from_text(listing.description),
         )
 
+    if decoded.year and listing.year:
+        # La letra del año se repite cada 30 años y sólo los autos hechos para Estados Unidos dicen en la posición 7 cuál
+        # vuelta es: un Tsuru 2014 o un Ibiza 2011 se leían como 1984 y 1981, y salían en rojo.
+        turns = (decoded.year - 30, decoded.year, decoded.year + 30)
+        decoded = replace(decoded, year=min(turns, key=lambda y: abs(y - listing.year)))
+
     # Extracción del VIN de la descripción del anuncio (siempre)
     vin_in_desc = _extract_vin_from_text(listing.description)
 
@@ -93,8 +101,8 @@ def check(
         alerts.append(VinAlert(
             severity="high",
             message=(
-                f"El anuncio menciona el VIN '{vin_in_desc}' pero el auto "
-                f"físico tiene '{decoded.vin}'. NO COINCIDEN."
+                f"El anuncio trae el NIV {vin_in_desc} y el que revisamos es {decoded.vin}: no coinciden. Pide que te "
+                "lo aclaren antes de pagar."
             ),
         ))
 
@@ -103,9 +111,8 @@ def check(
         alerts.append(VinAlert(
             severity="high",
             message=(
-                f"El VIN consultado en REPUVE ('{repuve.vin}') no coincide "
-                f"con el del auto físico ('{decoded.vin}'). Posible "
-                "clonación de placa."
+                f"El NIV que se consultó en REPUVE ({repuve.vin}) no es el que revisamos ({decoded.vin}). Consulta otra "
+                "vez con el NIV del auto antes de pagar."
             ),
         ))
 
@@ -146,23 +153,40 @@ def _check_make(
     if not listing.make:
         return True
 
-    decoded_names = {
-        decoded.manufacturer.lower(),
-        *[a.lower() for a in decoded.manufacturer_aliases],
-    }
-    listing_make = listing.make.strip().lower()
-
-    if listing_make in decoded_names:
+    same = [same_make(name, listing.make) for name in (decoded.manufacturer, *decoded.manufacturer_aliases)]
+    if True in same:
         return True
-
+    if None not in same and make_is_certain(decoded.wmi):
+        alerts.append(VinAlert(
+            severity="high",
+            message=(
+                f"El NIV es de un {decoded.manufacturer} y el anuncio dice {listing.make}. No pagues hasta que te lo "
+                "aclaren: los papeles pueden ser de otro auto."
+            ),
+        ))
+        return False
+    # Marca mal escrita o inicio de NIV que no tenemos: no alcanza para decir que es otro auto.
     alerts.append(VinAlert(
-        severity="high",
-        message=(
-            f"El VIN físico es '{decoded.manufacturer}' pero el anuncio "
-            f"dice '{listing.make}'. POSIBLE PLACA CLONADA — no compres."
-        ),
+        severity="medium",
+        message=f"Por el NIV parece {decoded.manufacturer} y el anuncio dice {listing.make}. Pregunta por qué.",
     ))
-    return False
+    return True
+
+
+def compare_with_car(papers: str, car: str) -> VinAlert | None:
+    """El NIV de los papeles contra el que se leyó en el auto. Iguales: nada que decir."""
+    result = compare_vins(papers, car)
+    if result == "casi":
+        return VinAlert(severity="medium", message=(
+            f"El NIV del auto ({car}) y el de los papeles ({papers}) casi son iguales. Compáralos letra por letra: si "
+            "de verdad cambia una, no pagues."
+        ))
+    if result == "distinto":
+        return VinAlert(severity="high", message=(
+            f"El NIV del auto ({car}) no es el de los papeles ({papers}). No pagues hasta que te lo aclaren en la "
+            "agencia o en control vehicular."
+        ))
+    return None
 
 
 def _check_year(
@@ -179,9 +203,8 @@ def _check_year(
         alerts.append(VinAlert(
             severity="low",
             message=(
-                f"El VIN indica año {decoded.year} y el anuncio dice "
-                f"{listing.year}. Diferencia de 1 año es normal por "
-                "fechas de fabricación vs modelo."
+                f"El NIV es de {decoded.year} y el anuncio dice {listing.year}. Un año de diferencia es normal entre "
+                "cuándo se fabricó y qué modelo es."
             ),
         ))
         return True
@@ -189,9 +212,8 @@ def _check_year(
     alerts.append(VinAlert(
         severity="medium" if diff <= 3 else "high",
         message=(
-            f"El VIN indica año {decoded.year} pero el anuncio dice "
-            f"{listing.year} (diferencia {diff} años). Pregunta al "
-            "vendedor o no compres."
+            f"El NIV es de {decoded.year} y el anuncio dice {listing.year}: son {diff} años de diferencia. Pide que te "
+            "lo aclaren antes de pagar."
         ),
     ))
     return False
@@ -216,7 +238,7 @@ _BODY_CLASS_KEYWORDS: dict[str, tuple[str, ...]] = {
     "Sedan/Saloon": ("sedan", "sedán", "saloon"),
     "SUV": ("suv", "crossover", "todo terreno"),
     "Pickup": ("pickup", "pick-up", "pick up", "camioneta de batea"),
-    "Hatchback": ("hatchback", "hatch", "5 puertas"),
+    "Hatchback": ("hatchback", "hatch"),  # «5 puertas» no: también lo dicen las camionetas
     "Coupe": ("coupé", "coupe", "deportivo 2 puertas"),
     "Convertible/Cabriolet": ("convertible", "cabrio", "convertable"),
     "Van": ("van", "minivan", "vagoneta"),
@@ -265,15 +287,13 @@ def _check_body_class_mismatch(
     for bucket, keywords in _BODY_CLASS_KEYWORDS.items():
         if bucket == nhtsa_bucket:
             continue
-        if any(kw in title for kw in keywords):
+        if re.search(rf"\b(?:{'|'.join(map(re.escape, keywords))})\b", title):  # palabra entera: Avanza no es «van»
             # El title dice "SUV" pero NHTSA dice "Sedan" → alert
             alerts.append(VinAlert(
                 severity="high",
                 message=(
-                    f"NHTSA reporta que el VIN físico es '{nhtsa.body_class}' "
-                    f"pero el anuncio describe un '{bucket}'. POSIBLE PLACA "
-                    "CLONADA — el auto físico es de otra carrocería que el "
-                    "del anuncio."
+                    f"Según el fabricante, ese NIV es de un auto con otra carrocería ({nhtsa.body_class}) que la del "
+                    f"anuncio ({bucket}). No pagues hasta que te lo aclaren."
                 ),
             ))
             return
@@ -288,19 +308,14 @@ def _check_make_mismatch_nhtsa(
     el WMI local no tenía la marca pero NHTSA sí.)"""
     if not nhtsa.make or not listing.make:
         return
-    if nhtsa.make.strip().lower() == listing.make.strip().lower():
-        return
-    # Tolera aliases comunes: NHTSA usa "MERCEDES-BENZ", listings "Mercedes Benz"
-    n = nhtsa.make.strip().lower().replace("-", " ")
-    l = listing.make.strip().lower().replace("-", " ")
-    if n == l:
+    same = same_make(nhtsa.make, listing.make)
+    if same:
         return
     alerts.append(VinAlert(
-        severity="high",
+        severity="medium" if same is None else "high",
         message=(
-            f"NHTSA reporta que el VIN físico es '{nhtsa.make}' pero el "
-            f"anuncio dice '{listing.make}'. Discrepancia oficial — "
-            "verifica que el auto sea el mismo del anuncio."
+            f"Según el fabricante, ese NIV es de un {nhtsa.make} y el anuncio dice {listing.make}. Pide que te lo "
+            "aclaren antes de pagar."
         ),
     ))
 

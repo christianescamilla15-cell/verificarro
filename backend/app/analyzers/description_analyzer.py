@@ -10,7 +10,7 @@ reporte (cero costo marginal).
 | ------------------------ | ------------------------------------------------------------ |
 | urgency                  | "urge", "vendo hoy", "necesito venderlo ya"                  |
 | seller_abroad            | "estoy en el extranjero", "vivo en USA", "me mudo a..."      |
-| advance_payment_request  | "depósito", "anticipo", "transferencia primero", "garantía"  |
+| advance_payment_request  | "anticipo de", "aparta con", "me depositas la mitad"         |
 | no_inspection_allowed    | "no permito ver", "no se puede revisar", "solo whatsapp"     |
 | vague_history            | "no recuerdo", "no sé cuántos dueños", "fue de mi compadre"  |
 | other                    | flags adicionales genéricos                                  |
@@ -55,6 +55,22 @@ class _Pattern:
     severity: Literal["low", "medium", "high"]
     regex: re.Pattern[str]
     excerpt_label: str
+    # Si esto queda justo antes de lo encontrado, no cuenta: «No acepto ofertas sin ver antes el auto».
+    unless_after: re.Pattern[str] | None = None
+
+
+# «5 mil», «$5,000», «3000 pesos». No es dinero lo que sigue siendo tiempo, distancia o capacidad («garantía de 180 días»,
+# «depósito de 60 litros»); el tope de 6 cifras deja fuera los teléfonos.
+# Los `++` no retroceden: con miles de cifras seguidas la búsqueda no se alarga.
+_UNIT = r"(?:km|kms|kilometros|l|lts?|litros?|galones|dias?|semanas?|mes(?:es)?|anos?)\b"
+_MONEY = (
+    r"(?:\$\s*\d[\d.,]*+|\d[\d.,]*+\s*(?:mil|k|pesos|mxn)\b|\d{1,3}(?:[.,]\d{3})++|\d{3,6}+(?!\d))"
+    rf"(?!\s*{_UNIT})"
+)
+_NOT_ASKING = re.compile(
+    r"\b(?:no|nunca|sin)\s+(?:(?:pido|pedimos|acepto|aceptamos|requiero|requerimos|manejo|manejamos|mandes?|deposites?|des"
+    r"|es\s+necesario|hace\s+falta|se\s+(?:pide|acepta|requiere|necesita))\s+)?(?:(?:el|ningun|un|que|dar|pedir)\s+)*$"
+)
 
 
 # El input se normaliza con `_normalize` (lowercase + sin acentos) antes de
@@ -101,10 +117,35 @@ _PATTERNS: tuple[_Pattern, ...] = (
     _Pattern(
         "advance_payment_request", "high",
         re.compile(
-            r"\b(?:(?:deposito|anticipo)\s+de\s+\$?\s*\d[\d.,]*"
-            r"|(?:deposito|anticipo|enganche)\s+(?:por\s+adelantado|para\s+apartar))\b"
+            rf"\b(?:(?:deposito|anticipo)\s+de\s+\$?\s*\d[\d.,]*+(?!\s*{_UNIT})"
+            r"|(?:deposito|anticipo|enganche)\s+(?:por\s+adelantado|para\s+(?:apartar|separar))\w*"
+            rf"|{_MONEY}\s+de\s+(?:adelanto|anticipo)\b)"
         ),
         "pide depósito o anticipo",
+        _NOT_ASKING,
+    ),
+    _Pattern(
+        # «Aparta con $5,000», «sepáralo con 3 mil».
+        "advance_payment_request", "high",
+        re.compile(
+            r"\b(?:apart|separ)(?:a|e|as|ar|alo|ala|arlo|arla|elo|ela)\s+(?:(?:el|tu|este|su)\s+)?"
+            r"(?:(?:auto|carro|coche|vehiculo)\s+)?(?:con|dando|depositando)\s+(?:solo\s+|un\s+minimo\s+de\s+)?"
+            rf"(?:{_MONEY}|(?:el\s+)?\d+\s*%)"
+        ),
+        "pide dinero para apartarlo",
+        _NOT_ASKING,
+    ),
+    _Pattern(
+        # «Me depositas la mitad», «mándame 3000 para separártelo».
+        "advance_payment_request", "high",
+        re.compile(
+            r"\b(?:me\s+(?:deposit|transfier|mand|envi|pas|adelant)(?:es|as|a|e|en|an)"
+            r"|(?:deposit|transfier|mand|envi|pas|adelant)[ae]me)\s+"
+            r"(?:(?:con|unos|solo|nada\s+mas|aunque\s+sea|primero|antes|al\s+menos|los|las)\s+)*"
+            rf"(?:{_MONEY}|\d+\s*%|la\s+mitad|una\s+parte|(?:el|un)\s+(?:anticipo|adelanto|enganche|deposito))"
+        ),
+        "pide que le mandes dinero",
+        _NOT_ASKING,
     ),
     _Pattern(
         # «Enganche de $40,000» es un auto a crédito, no un fraude.
@@ -114,20 +155,31 @@ _PATTERNS: tuple[_Pattern, ...] = (
     ),
     _Pattern(
         "advance_payment_request", "high",
-        re.compile(r"\b(transferencia|deposita)\s+(?:primero|antes|para\s+apartar)\b"),
+        re.compile(r"\b(transferencia|deposita)\s+(?:primero|antes|para\s+(?:apartar|separar)\w*)\b"),
         "pide transferencia antes de ver el auto",
     ),
     _Pattern(
         "advance_payment_request", "high",
         re.compile(
-            r"\bcuando\s+(?:me\s+|tu\s+|usted\s+)?"
-            r"(?:deposites|deposite|depositas|deposita|transfieras|transfiera|pagues|pague|hagas\s+el\s+pago)\b"
+            r"\b(?:cuando|en\s+cuanto)\s+(?:me\s+|tu\s+|usted\s+)?"
+            r"(?:deposites|deposite|depositas|deposita|transfieras|transfiera)\b"
+        ),
+        "primero pagas y después entrega",
+        # Entregar los papeles contra el pago es lo normal.
+        re.compile(r"\b(?:factura|papeles|documentos|endos\w+)\b[^.,;]*$"),
+    ),
+    _Pattern(
+        # «Cuando pagues» solo es una venta cualquiera; con el auto por enviar, no.
+        "advance_payment_request", "high",
+        re.compile(
+            r"\b(?:(?:te|le|se)\s+(?:(?:lo|la)\s+)?(?:mand|envi)\w*|envio)\b[^.;]{0,60}"
+            r"\b(?:cuando|en\s+cuanto)\s+(?:me\s+|tu\s+|usted\s+)?(?:pagues|pague|hagas\s+el\s+pago)\b"
         ),
         "primero pagas y después entrega",
     ),
     _Pattern(
         "advance_payment_request", "high",
-        re.compile(r"\b(senal|garantia)\s+de\s+\$?\s*\d"),
+        re.compile(rf"\b(senal|garantia)\s+de\s+{_MONEY}"),
         "pide dinero como garantía",
     ),
     _Pattern(
@@ -151,6 +203,7 @@ _PATTERNS: tuple[_Pattern, ...] = (
         "no_inspection_allowed", "high",
         re.compile(r"\b(no\s+se\s+entrega\s+antes\s+de|sin\s+ver(?:lo)?\s+antes)\b"),
         "no deja verlo antes",
+        re.compile(r"\bno\s+(?:\w+\s+){1,4}$"),
     ),
     # --- Historial vago ---
     _Pattern(
@@ -182,7 +235,7 @@ _PATTERNS: tuple[_Pattern, ...] = (
     ),
     _Pattern(
         "other", "medium",
-        re.compile(r"\b(precio\s+negociable\s+pero|acepto\s+cambio\s+de\s+(?:menor\s+valor|cualquier\s+cosa))\b"),
+        re.compile(r"\b(precio\s+negociable\s+pero|acepto\s+cambio\s+(?:de|por)\s+cualquier\s+cosa)\b"),
         "acepta casi cualquier trato",
     ),
 )
@@ -201,7 +254,11 @@ def analyze(description: str) -> list[DescriptionFinding]:
     findings: list[DescriptionFinding] = []
 
     for pat in _PATTERNS:
-        match = pat.regex.search(normalized)
+        match = next(
+            (m for m in pat.regex.finditer(normalized)
+             if not (pat.unless_after and pat.unless_after.search(normalized[max(0, m.start() - 80):m.start()]))),
+            None,
+        )
         if not match:
             continue
         # Dedup: una sola finding por (flag, severity).

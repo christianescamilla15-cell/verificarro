@@ -42,6 +42,7 @@ import hashlib
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import httpx
 from sqlalchemy import not_, select
@@ -52,12 +53,21 @@ from app.analyzers.rules_version import current_rules_version
 from app.config import get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus
 from app.db.session import get_session_factory
-from app.models.report import AnalyzeRequest, InvoiceExtra, ManualListing, PhotoFinding, RepuveManual, Source
+from app.models.report import (
+    AnalyzeRequest,
+    InvoiceExtra,
+    ManualListing,
+    PhotoFinding,
+    Report,
+    RepuveManual,
+    Source,
+)
 from app.services import photo_dedup
 from app.services.email import send_report_email
 from app.services.pdf_report import generate_pdf
 from app.services.photo_fetcher import fetch_photos
 from app.services.pipeline import run_pipeline
+from app.services.pipeline.invoice import ask_sat, can_ask_sat, sat_finding
 from app.services.seguimiento import avisar
 
 logger = logging.getLogger(__name__)
@@ -139,22 +149,9 @@ async def unlock_report_for_payment(payment_id: str) -> str | None:
                 )
                 return preview.id
 
-            # Pipeline completo. Si no hay listing_url, run_pipeline
-            # explota — capturamos y dejamos el preview como está
-            # (el usuario obtuvo lo que se le ofreció: REPUVE detallado).
-            req = _build_analyze_request(payment, preview)
-            try:
-                report = await run_pipeline(req)
-            except ValueError as exc:
-                logger.warning(
-                    "unlock: pipeline no pudo correr (%s) — marcando "
-                    "preview como unlocked sin upgrade", exc,
-                )
-                preview.status = ReportStatus.UNLOCKED
-                await session.commit()
-                # Pagó y recibió sólo lo del preview: para quien opera esto es una entrega fallida.
-                avisar("entrega_fallo", referencia=payment.mp_external_reference, motivo="sin_analisis")
-                return preview.id
+            # Si falla, el preview se queda como preview y la recuperación lo reintenta: nunca se entrega como si
+            # fuera el reporte que pagó.
+            report = await run_pipeline(_build_analyze_request(payment, preview))
 
             # Photo dedup: post-procesa fotos con pHash para detectar
             # fotos recicladas en otros listings de nuestra base histórica.
@@ -465,8 +462,8 @@ def _build_analyze_request(
     cae al preview (snapshot al scan).
 
     Si Payment tiene `listing_url`, usamos source=mercadolibre con la
-    URL. Si no, usamos manual_listing con un placeholder mínimo — el
-    pipeline correrá REPUVE pero no precio ni fotos.
+    URL. Lo que el comprador pegó del anuncio va siempre en
+    `manual_listing`: es el respaldo si la liga no se puede leer.
     """
     plate = payment.plate or (preview.plate if preview else None)
     vin = payment.vin or (preview.vin if preview else None)
@@ -492,24 +489,17 @@ def _build_analyze_request(
         repuve_manual = RepuveManual(
             is_stolen=repuve.get("is_stolen"), has_legal_status=repuve.get("has_legal_status"),
             raw_status=repuve.get("raw_status") or "manual", source="captura",
+            plate=repuve.get("plate"), vin=repuve.get("vin"),
         )
 
-    if payment.listing_url:
-        return AnalyzeRequest(
-            url=payment.listing_url,  # type: ignore[arg-type]
-            repuve_manual=repuve_manual,
-            source=Source.MERCADOLIBRE,
-            plate=plate,
-            vin=vin,
-            invoice_number=invoice_number,
-            invoice_extra=invoice_extra,
-        )
     ad = saved_report.get("listing") or {}
     return AnalyzeRequest(
-        source=Source.MANUAL,
+        url=payment.listing_url,  # type: ignore[arg-type]
+        source=Source.MERCADOLIBRE if payment.listing_url else Source.MANUAL,
         repuve_manual=repuve_manual,
         plate=plate,
         vin=vin,
+        niv_auto=saved_report.get("niv_auto"),
         invoice_number=invoice_number,
         invoice_extra=invoice_extra,
         manual_listing=ManualListing(
@@ -523,6 +513,28 @@ def _build_analyze_request(
             description=ad.get("description") or "",
         ),
     )
+
+
+async def ask_sat_again(record: ReportRecord) -> Literal["ok", "faltan_datos", "sin_respuesta"]:
+    """Repite sólo la consulta al SAT de un reporte ya entregado y deja en `record` el reporte al día.
+
+    Lo demás no se vuelve a analizar, por eso conserva su `rules_version`. El PDF se arma de este mismo registro.
+    """
+    report = Report.model_validate(record.report_json)
+    if report.invoice and report.invoice.sat_status:
+        return "ok"
+    if not report.invoice or not can_ask_sat(report.invoice):
+        return "faltan_datos"
+    report.invoice = await ask_sat(report.invoice)
+    if not report.invoice.sat_status:
+        return "sin_respuesta"
+    if flag := sat_finding(report.invoice):
+        report.description_findings.append(flag)
+    report.sin_revisar.pop("factura", None)
+    scoring.populate_for_delivery(report)
+    record.report_json = report.model_dump(mode="json")
+    record.score, record.risk_level = report.score, report.risk_level.value
+    return "ok"
 
 
 def _hash_listing(

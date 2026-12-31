@@ -223,7 +223,7 @@ async def test_check_with_enrichment_body_class_mismatch_alerts() -> None:
 
 @pytest.mark.asyncio
 async def test_check_with_enrichment_make_mismatch_via_nhtsa() -> None:
-    """Listing dice Honda, NHTSA dice TOYOTA → high alert."""
+    """El anuncio dice Honda y la ficha del fabricante TOYOTA → grave."""
     listing = _listing("Honda", 2018, "Honda Civic 2018")
     fake_nhtsa = NhtsaDecodeResult(
         raw_vin="V" * 17,
@@ -239,11 +239,7 @@ async def test_check_with_enrichment_make_mismatch_via_nhtsa() -> None:
         result = await vin_check.check_with_enrichment(
             raw_vin="JTDEPRAE9LJ000001", listing=listing
         )
-    # Debe haber al menos una alert high con NHTSA en el mensaje
-    assert any(
-        a.severity == "high" and "NHTSA" in a.message
-        for a in result.alerts
-    )
+    assert any(a.severity == "high" and "Según el fabricante" in a.message for a in result.alerts)
 
 
 @pytest.mark.asyncio
@@ -264,11 +260,7 @@ async def test_check_with_enrichment_make_alias_no_alert() -> None:
         result = await vin_check.check_with_enrichment(
             raw_vin="WDDGF4HB1FA000001", listing=listing
         )
-    # No debe haber alert "NHTSA reporta que el VIN físico es 'MERCEDES-BENZ'"
-    assert not any(
-        "NHTSA reporta que el VIN físico es 'MERCEDES-BENZ'" in a.message
-        for a in result.alerts
-    )
+    assert not any("Según el fabricante" in a.message for a in result.alerts)
 
 
 @pytest.mark.asyncio
@@ -293,3 +285,18 @@ async def test_check_with_enrichment_clean_pass() -> None:
     assert result.nhtsa is not None
     assert result.matches_listing is True
     assert not any(a.severity == "high" for a in result.alerts)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("titulo", "carroceria", "avisa"), [
+    ("Honda CR-V 2018 5 puertas", "Sport Utility Vehicle (SUV)", False),  # antes: «5 puertas» = hatchback → rojo
+    ("Toyota Avanza 2018", "Sport Utility Vehicle (SUV)", False),        # antes: a-VAN-za = van → rojo
+    ("Honda Odyssey van 2018", "Sedan/Saloon", True),
+])
+async def test_la_carroceria_se_compara_por_palabra_entera(titulo: str, carroceria: str, avisa: bool) -> None:
+    ficha = NhtsaDecodeResult(raw_vin="V" * 17, found=True, make="HONDA", body_class=carroceria)
+    with patch("app.analyzers.vin_check.nhtsa_decode", new=AsyncMock(return_value=ficha)):
+        result = await vin_check.check_with_enrichment(
+            raw_vin="19XFC2F58JE000001", listing=_listing("Honda", 2018, titulo),
+        )
+    assert any("carrocería" in a.message for a in result.alerts) is avisa

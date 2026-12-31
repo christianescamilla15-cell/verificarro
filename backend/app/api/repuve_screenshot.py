@@ -90,6 +90,10 @@ class ScreenshotResponse(BaseModel):
     ocr_notes: str = ""
     # Se devuelve en `/api/scan/plate` para que este resultado llegue al reporte (ver repuve_sello.py).
     sello: str | None = None
+    # Qué identificadores se vieron en la captura: el sello sólo vale para ésos.
+    visto: list[Literal["placa", "niv"]] = []
+    # Por qué no sirvió la captura. None = sí sirvió, o es de este auto y REPUVE no dijo nada concluyente.
+    motivo: Literal["ilegible", "otro_auto", "no_es_repuve"] | None = None
 
 
 @router.post("/screenshot", response_model=ScreenshotResponse)
@@ -151,6 +155,7 @@ async def screenshot_result(
                 "cuando aparezca el resultado en pantalla."
             ),
             raw_status="screenshot_no_modal",
+            motivo="no_es_repuve",
             ocr_confidence=ocr.confidence,
             ocr_notes=ocr.notes,
         )
@@ -167,17 +172,30 @@ async def screenshot_result(
                 "Verifica que estes en repuve.gob.mx."
             ),
             raw_status="screenshot_not_repuve",
+            motivo="no_es_repuve",
             ocr_confidence="low",
             ocr_notes=ocr.notes,
         )
 
+    seen: list[Literal["placa", "niv"]] = []
+    if _appears(body.plate, ocr.text):
+        seen.append("placa")
+    if _appears(body.vin, ocr.text):
+        seen.append("niv")
+
     # Caso 3: es de REPUVE, pero de otro auto: la captura equivocada, o la de alguien que quiere pasarla por buena.
-    other = _other_car(ocr.text, plate=body.plate, vin=body.vin)
+    # Borrosa no cuenta: el «otro auto» puede ser una letra mal leída.
+    other = _other_car(ocr.text, plate=body.plate, vin=body.vin) if ocr.confidence != "low" else None
     if other:
+        error = (
+            f"REPUVE muestra {other} y no es lo que nos diste. Compara la placa y el NIV con los papeles y con el auto "
+            "antes de pagar."
+        ) if seen else (
+            f"La captura es de {other}, no de este auto. Vuelve a consultar con la placa o el NIV correctos."
+        )
         return ScreenshotResponse(
-            queried=False, plate=body.plate, vin=body.vin, raw_status="screenshot_otro_auto",
-            error=f"La captura es de {other}, no de este auto. Vuelve a consultar con la placa o el NIV correctos.",
-            ocr_confidence=ocr.confidence, ocr_notes=ocr.notes,
+            queried=False, plate=body.plate, vin=body.vin, raw_status="screenshot_otro_auto", motivo="otro_auto",
+            error=error, ocr_confidence=ocr.confidence, ocr_notes=ocr.notes, visto=seen,
         )
 
     # Caso 4: parser canonico hace el resto. Pasamos el texto plano
@@ -190,6 +208,17 @@ async def screenshot_result(
         captcha_used=False,
     )
 
+    # Caso 5: dice algo, pero no se alcanza a ver de qué auto. No se sella ni se da por comprobado.
+    if result.queried and (ocr.confidence == "low" or not seen):
+        advice = "Súbela completa y nítida; mejor si es el PDF que descargas de REPUVE."
+        if result.is_stolen:
+            advice = "Parece decir que tiene reporte de robo: no pagues hasta confirmarlo. " + advice
+        return ScreenshotResponse(
+            queried=False, plate=body.plate, vin=body.vin, raw_status="screenshot_ilegible", motivo="ilegible",
+            error=f"En la captura no se alcanza a leer bien la placa ni el NIV de este auto. {advice}",
+            ocr_confidence=ocr.confidence, ocr_notes=ocr.notes, visto=seen,
+        )
+
     return ScreenshotResponse(
         queried=result.queried,
         plate=result.plate,
@@ -200,21 +229,30 @@ async def screenshot_result(
         error=result.error,
         ocr_confidence=ocr.confidence,
         ocr_notes=ocr.notes,
-        sello=seal(result) if result.queried else None,
+        visto=seen,
+        sello=seal(result.model_copy(update={
+            "plate": body.plate if "placa" in seen else None, "vin": body.vin if "niv" in seen else None,
+        })) if result.queried else None,
     )
 
 
-_PLATE_LABEL = re.compile(r"\bPLACAS?\b[ \t:#.]*([A-Z0-9][A-Z0-9-]{3,9})")
-_VIN_LABEL = re.compile(r"\b(?:NIV|VIN)\b[ \t:#.]*([A-Z0-9]{17})\b")
+_PLATE_LABEL = re.compile(r"\bPLACAS?\b(?:\s+DE\s+CIRCULACI[OÓ]N)?[\s:#.()]*([A-Z0-9][A-Z0-9-]{3,9})")
+# Un NIV se reconoce solo, diga lo que diga su etiqueta: 17 letras y números, sin I, O ni Q, y con cifras al final.
+_ANY_VIN = re.compile(r"\b(?=\d*[A-Z])[A-HJ-NPR-Z0-9]{13}\d{4}\b")
+
+
+def _appears(expected: str | None, text: str) -> bool:
+    """¿Está esta placa o NIV en la captura, con o sin guiones y sin importar cómo lo rotule?"""
+    if not (chars := normalize_plate(expected)):
+        return False
+    written = r"[ .·-]{0,3}".join(chars)
+    return re.search(rf"(?<![A-Z0-9]){written}(?![A-Z0-9])", text.upper()) is not None
 
 
 def _other_car(text: str, *, plate: str | None, vin: str | None) -> str | None:
-    """Placa o NIV rotulado en la captura cuando NO es el que se consultó. Si no hay con qué comparar, None."""
-    text = text.upper()
-    for expected, label in ((plate, _PLATE_LABEL), (vin, _VIN_LABEL)):
-        seen = [v for v in map(normalize_plate, label.findall(text)) if any(c.isdigit() for c in v)]
-        if expected and seen and normalize_plate(expected) not in seen:
-            return seen[0]
+    """Placa o NIV de la captura cuando NO es el que se consultó. Si no hay con qué comparar, None."""
+    for expected, found in ((plate, _PLATE_LABEL.findall(text.upper())), (vin, _ANY_VIN.findall(text.upper()))):
+        others = [v for v in map(normalize_plate, found) if any(c.isdigit() for c in v)]
+        if expected and others and not _appears(expected, text):
+            return others[0]
     return None
-
-

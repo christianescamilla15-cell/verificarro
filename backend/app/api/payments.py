@@ -27,14 +27,16 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
-from pydantic import BaseModel, Field, HttpUrl, field_validator
+from pydantic import BaseModel, BeforeValidator, Field, HttpUrl, TypeAdapter, ValidationError, field_validator
 from sqlalchemy import select
 
+from app.analyzers.plates import normalize_plate
 from app.api.auth import get_optional_user
 from app.config import Settings, get_settings
 from app.db.models import Payment, PaymentStatus, ReportRecord, ReportStatus, User
 from app.db.models.payment import can_transition, transition_if_unchanged
 from app.db.session import SessionDep
+from app.models.report import ListingIn, ScannedVin, only_dict, short_text
 from app.rate_limit import limiter
 from app.services.email import mask_email
 from app.services.mercadopago import (
@@ -50,6 +52,7 @@ from app.services.payment_sync import (
     reconcile_while_buyer_waits,
 )
 from app.services.report_generator import (
+    ask_sat_again,
     generate_report_for_payment,
     unlock_report_for_payment,
 )
@@ -62,6 +65,15 @@ router = APIRouter(tags=["payments"])
 SettingsDep = Annotated[Settings, Depends(get_settings)]
 
 _VISITANTE = re.compile(r"[A-Za-z0-9-]{8,64}")
+_URL = TypeAdapter(HttpUrl)
+
+
+def _link_or_none(value: object) -> HttpUrl | None:
+    """La liga del anuncio es opcional: mal copiada, o más larga que su columna, no debe impedir el pago."""
+    try:
+        return _URL.validate_python(value) if value and len(str(value)) <= 2000 else None
+    except ValidationError:
+        return None
 
 
 class CheckoutRequest(BaseModel):
@@ -83,10 +95,15 @@ class CheckoutRequest(BaseModel):
         max_length=36,
         description="ID del ReportRecord preview creado por /api/scan/plate",
     )
-    listing_url: HttpUrl | None = None
-    plate: str | None = Field(default=None, max_length=16)
-    vin: str | None = Field(default=None, max_length=24)
-    invoice_number: str | None = Field(default=None, max_length=64)
+    listing_url: Annotated[HttpUrl | None, BeforeValidator(_link_or_none)] = None
+    manual_listing: Annotated[ListingIn | None, only_dict] = Field(
+        default=None,
+        description="Lo que la persona pegó o escribió del anuncio: respaldo por si la liga no se puede leer",
+    )
+    plate: Annotated[str | None, short_text(16)] = None
+    vin: Annotated[str | None, short_text(24)] = Field(default=None, description="NIV de los papeles")
+    niv_auto: ScannedVin = Field(default=None, description="NIV leído en el auto")
+    invoice_number: Annotated[str | None, short_text(64)] = None
     # 254 = longitud máxima de una dirección (RFC 5321 §4.5.3.1). Sin tope, un valor largo cifrado con Fernet
     # excedía VARCHAR(500): SQLite lo guardaba y PostgreSQL respondía 500 (tests/pg/test_consultas_pg.py).
     payer_email: str | None = Field(default=None, max_length=254)
@@ -96,8 +113,8 @@ class CheckoutRequest(BaseModel):
     #   search  $199 — pase 30 días, hasta 50 reportes (búsqueda activa)
     #   dealer  $1499 — pase 30 días, hasta 500 reportes (lotero)
     tier: str = Field(default="basic", pattern=r"^(basic|premium|search|dealer)$")
-    title_hint: str | None = Field(
-        default=None, max_length=120,
+    title_hint: Annotated[str | None, short_text(120)] = Field(
+        default=None,
         description=(
             "Título visible en el checkout, ej. 'Honda Civic 2018'. Si "
             "es None, usamos un placeholder genérico."
@@ -200,11 +217,17 @@ async def checkout(
         plate = plate or preview_report.plate
         vin = vin or preview_report.vin
 
-    title = (
-        f"Verificarro {req.tier} — {req.title_hint}"
-        if req.title_hint
-        else f"Verificarro {req.tier} — Reporte de auto usado"
-    )
+        if req.manual_listing or req.niv_auto:
+            # El pago sólo lleva el id de este registro: lo que no se guarde aquí no llega al reporte.
+            saved = preview_report.report_json or {}
+            listing = saved.get("listing") or {}
+            ad = req.manual_listing.as_listing(listing) if req.manual_listing else {}
+            preview_report.report_json = {
+                **saved, "listing": {**listing, **ad},
+                "niv_auto": req.niv_auto or saved.get("niv_auto"),
+            }
+
+    title = f"Verificarro {req.tier} — {_title_without_ids(req.title_hint, plate, vin) or 'Reporte de auto usado'}"
 
     payment = Payment(
         user_id=current_user.id if current_user else None,
@@ -563,34 +586,77 @@ async def payment_status(
     en referer headers, browser history, screenshots compartidos) podía
     leer el `report_json` completo con PII (payer_email, plate, VIN).
     """
-    result = await session.execute(
-        select(Payment).where(Payment.mp_external_reference == external_reference)
-    )
-    payment = result.scalar_one_or_none()
+    payment = await _payment_of_buyer(session, external_reference, token)
+    if payment.status == PaymentStatus.PENDING and payment.tier not in RETIRED_TIERS:
+        # Está esperando su reporte: si el aviso de MP no llegó, no hay que hacerlo esperar a la vuelta de 10 minutos.
+        reconcile_while_buyer_waits(payment.id, external_reference)
+
+    return _status_response(payment, await _report_of(session, payment))
+
+
+def _by_report(request: Request) -> str:
+    # Con el token en la llave, quien no lo tiene no puede gastarle los intentos a quien sí pagó.
+    return f"{request.path_params.get('external_reference')}:{request.query_params.get('token')}"
+
+
+@router.post("/payments/{external_reference}/sat", response_model=PaymentStatusResponse)
+@limiter.limit("10/minute")
+@limiter.limit("3/minute;20/day", key_func=_by_report)
+async def retry_sat(
+    request: Request, external_reference: str, session: SessionDep, token: str | None = None,
+) -> PaymentStatusResponse:
+    """Vuelve a preguntarle al SAT por la factura de un reporte ya pagado. No cobra.
+
+    Misma llave que la lectura del reporte (`?token=`). Contesta lo mismo que ella, ya con la respuesta del SAT; el PDF
+    sale de ahí mismo. Si el SAT ya había contestado, regresa el reporte sin volver a preguntar.
+    """
+    payment = await _payment_of_buyer(session, external_reference, token)
+    report = await _report_of(session, payment)
+    if report is None or report.status != ReportStatus.UNLOCKED:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Tu reporte todavía no está listo.")
+    result = await ask_sat_again(report)
+    if result == "faltan_datos":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A la factura le faltan datos para preguntarle al SAT: el folio, los dos RFC o el total.",
+        )
+    if result == "sin_respuesta":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El SAT no contestó. Intenta otra vez en unos minutos; no te cuesta.",
+        )
+    return _status_response(payment, report)
+
+
+async def _payment_of_buyer(session: SessionDep, external_reference: str, token: str | None) -> Payment:
+    """El pago, sólo para quien trae SU token (404 si no existe, 401 si el token no es de ese pago)."""
+    payment = (
+        await session.execute(select(Payment).where(Payment.mp_external_reference == external_reference))
+    ).scalar_one_or_none()
     if not payment:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Pago no encontrado",
         )
-
     expected = make_polling_token(payment.id, external_reference)
-    if not token or not hmac.compare_digest(expected, token):
+    if not token or not hmac.compare_digest(expected.encode(), token.encode()):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Polling token inválido o ausente",
         )
+    return payment
 
-    if payment.status == PaymentStatus.PENDING and payment.tier not in RETIRED_TIERS:
-        # Está esperando su reporte: si el aviso de MP no llegó, no hay que hacerlo esperar a la vuelta de 10 minutos.
-        reconcile_while_buyer_waits(payment.id, external_reference)
 
+async def _report_of(session: SessionDep, payment: Payment) -> ReportRecord | None:
+    return (
+        await session.execute(select(ReportRecord).where(ReportRecord.payment_id == payment.id))
+    ).scalar_one_or_none()
+
+
+def _status_response(payment: Payment, report: ReportRecord | None) -> PaymentStatusResponse:
     report_id: str | None = None
     report_status: str | None = None
     report_json: dict | None = None
-    rep_result = await session.execute(
-        select(ReportRecord).where(ReportRecord.payment_id == payment.id)
-    )
-    report = rep_result.scalar_one_or_none()
     if report:
         report_id = report.id
         report_status = report.status.value
@@ -639,6 +705,17 @@ def make_polling_token(payment_id: str, external_reference: str) -> str:
         msg,
         hashlib.sha256,
     ).hexdigest()[:32]
+
+
+_ID_LABEL = re.compile(r"\b(?:placas?|niv|vin)\b|\b[A-HJ-NPR-Z0-9]{17}\b", re.IGNORECASE)
+
+
+def _title_without_ids(hint: str | None, *ids: str | None) -> str | None:
+    """El título del cobro lo ve Mercado Pago: marca y modelo sí; placa o NIV nunca, aunque la página los mande."""
+    if not hint or _ID_LABEL.search(hint):
+        return None
+    compact = normalize_plate(hint)
+    return None if any(i and normalize_plate(i) in compact for i in ids) else hint
 
 
 def _origen_del_comprador(request: Request, settings: Settings) -> str | None:

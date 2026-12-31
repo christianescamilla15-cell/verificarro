@@ -41,6 +41,8 @@ from app.services.pipeline.invoice import (
 from app.services.pipeline.mappers import (
     build_consultation_links_models,
     maybe_run_vin_check,
+    seller_is_visible,
+    unreviewed_parts,
 )
 from app.services.pipeline.steps import (
     resolve_cross_listings,
@@ -141,7 +143,7 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
     )
 
     description_findings = description_analyzer.analyze(listing.description)
-    seller_findings = seller_analyzer.analyze(listing)
+    seller_findings = seller_analyzer.analyze(listing) if seller_is_visible(listing) else []
     vin_check = await maybe_run_vin_check(req, listing, repuve)
     consultation_links = build_consultation_links_models(req, listing)
     invoice_data = await build_invoice_data_with_verification(req)
@@ -175,7 +177,7 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
         listing=listing,
         repuve=repuve,
         price=price,
-        photo_findings=photo_findings,
+        photo_findings=photo_findings or [],
         exif_findings=exif_findings,
         description_findings=description_findings,
         seller_findings=seller_findings,
@@ -184,5 +186,9 @@ async def run_pipeline(req: AnalyzeRequest) -> Report:
         cross_listings=cross_listings,
         invoice=invoice_data,
         questions_for_seller=build_questions_for_seller(invoice_data),
+        niv_auto=req.niv_auto,
+    )
+    report.sin_revisar = unreviewed_parts(
+        report, has_link=req.url is not None, photos_reviewed=photo_findings is not None,
     )
     return scoring.populate_for_delivery(report)

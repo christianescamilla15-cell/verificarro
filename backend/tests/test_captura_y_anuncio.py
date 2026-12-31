@@ -69,8 +69,8 @@ def test_un_sello_retocado_firmado_con_otra_llave_o_caducado_no_vale() -> None:
 # --- La captura ---
 
 
-def _subir(texto: str, **datos) -> dict:
-    leido = RepuveScreenshotResult(text=texto, found_modal=True, confidence="high", notes="")
+def _subir(texto: str, confianza: str = "high", **datos) -> dict:
+    leido = RepuveScreenshotResult(text=texto, found_modal=True, confidence=confianza, notes="")
     with patch.object(repuve_screenshot, "scan_repuve_screenshot", new=AsyncMock(return_value=leido)):
         res = TestClient(app).post("/api/repuve/screenshot", json={"image_base64": "A" * 200, **datos})
     assert res.status_code == 200, res.text
@@ -86,16 +86,55 @@ def test_la_captura_trae_su_sello() -> None:
     ("REPUVE PLACA: XYZ-789-Q Sin reporte de robo", {"plate": PLACA}),
     ("REPUVE NIV: 3VWFE21C04M000001 Sin reporte de robo", {"vin": NIV}),
     ("REPUVE Placa XYZ789Q NIV 19XFC2F58JE000001 Sin reporte de robo", {"plate": PLACA, "vin": NIV}),
+    # La misma placa con otro NIV, sin importar cómo venga la etiqueta.
+    ("REPUVE Placa: ABC123D Número de Identificación Vehicular (NIV): 3VWFE21C04M000001 Sin reporte de robo",
+     {"plate": PLACA, "vin": NIV}),
+    ("REPUVE Placa de circulación: XYZ789Q Sin reporte de robo", {"plate": PLACA}),
+    ("REPUVE\nPlaca:\nXYZ789Q\nNIV:\n3VWFE21C04M000001\nSin reporte de robo", {"plate": PLACA}),
 ])
 def test_la_captura_de_otro_auto_no_se_da_por_buena(texto, datos) -> None:
     cuerpo = _subir(texto, **datos)
     assert (cuerpo["queried"], cuerpo["raw_status"], cuerpo["sello"]) == (False, "screenshot_otro_auto", None)
+    assert cuerpo["motivo"] == "otro_auto"
+
+
+@pytest.mark.parametrize(("texto", "confianza"), [
+    ("REPUVE Sin reporte de robo", "high"),                  # no se ve de qué auto es
+    (f"REPUVE Placa: {PLACA} Sin reporte de robo", "low"),   # borrosa
+    ("REPUVE Placa: ABC128D Sin reporte de robo", "low"),    # borrosa: puede ser una cifra mal leída, no otro auto
+])
+def test_si_no_se_alcanza_a_leer_de_que_auto_es_no_se_sella(texto, confianza) -> None:
+    cuerpo = _subir(texto, confianza, plate=PLACA, vin=NIV)
+    assert (cuerpo["queried"], cuerpo["is_stolen"], cuerpo["sello"]) == (False, None, None)
+    assert (cuerpo["motivo"], cuerpo["raw_status"]) == ("ilegible", "screenshot_ilegible")
+    assert "no se alcanza a leer" in cuerpo["error"]
+
+
+def test_una_captura_borrosa_que_parece_decir_robado_si_lo_advierte() -> None:
+    cuerpo = _subir("REPUVE Con reporte de robo", "low", plate=PLACA)
+    assert cuerpo["sello"] is None and "no pagues" in cuerpo["error"]
+
+
+def test_el_sello_solo_respalda_el_dato_que_se_vio() -> None:
+    otro = "3VWFE21C04M000001"
+    cuerpo = _subir(f"REPUVE Placa: {PLACA} Sin reporte de robo", plate=PLACA, vin=otro)
+    assert (cuerpo["queried"], cuerpo["visto"], cuerpo["motivo"]) == (True, ["placa"], None)
+    # Antes, con ese sello, el NIV de otro auto salía limpio sin la placa.
+    assert unseal(cuerpo["sello"], plate=None, vin=otro) is None
+    vuelto = unseal(cuerpo["sello"], plate=PLACA, vin=otro)
+    assert (vuelto.plate, vuelto.vin) == (PLACA, None)
+
+
+def test_la_placa_sellada_con_su_niv_no_respalda_a_otro_niv() -> None:
+    sello = _subir(f"REPUVE Placa: {PLACA} NIV: {NIV} Sin reporte de robo", plate=PLACA, vin=NIV)["sello"]
+    assert unseal(sello, plate=PLACA, vin=NIV).vin == NIV
+    assert unseal(sello, plate=PLACA, vin="3VWFE21C04M000001") is None
 
 
 @pytest.mark.parametrize("texto", [
-    "REPUVE Sin reporte de robo",                             # la captura no trae placa: no hay con qué comparar
     "REPUVE PLACA: ABC-123-D Sin reporte de robo",
-    "REPUVE Placas vigentes Entidad CDMX Sin reporte de robo",  # «vigentes» no es una placa
+    "REPUVE\nNúmero de placa\nABC 123 D\nSin reporte de robo",
+    "REPUVE Placas vigentes Entidad CDMX ABC123D Sin reporte de robo",  # «vigentes» no es una placa
 ])
 def test_la_captura_del_mismo_auto_pasa(texto) -> None:
     assert _subir(texto, plate=PLACA)["queried"] is True
@@ -223,10 +262,28 @@ def test_sin_anuncio_no_se_inventa_marca() -> None:
     assert _pedido(_reporte_guardado(anuncio={"texto": "Único dueño"})).manual_listing.description == "Único dueño"
 
 
-def test_los_datos_del_anuncio_se_recortan_y_validan() -> None:
+@pytest.mark.parametrize(("escrito", "leido"), [
+    (2018, 2018), ("2018", 2018), (" 2018 ", 2018), (2018.0, 2018),
+    (18, 2018), ("18", 2018), ("98", 1998), ("05", 2005),  # dos cifras sólo pueden ser un año
+    (1890, None), (20188, None), ("38", None), (5, None), ("modelo 2018", None), ("", None), (True, None), ([2018], None),
+])
+def test_un_ano_mal_escrito_no_tira_la_peticion(escrito, leido) -> None:
+    assert ListingIn(ano=escrito).ano == leido
+
+
+def test_los_datos_del_anuncio_se_recortan() -> None:
     assert len(ListingIn(texto="x" * 9000).texto) == 6000
-    with pytest.raises(ValueError, match="ano"):
-        ListingIn(ano=1890)
+    assert ListingIn(precio=10 ** 400).precio is None
+    # Una liga sola no es el texto del anuncio: contarla como texto diría «sin señales» de algo que nadie leyó.
+    assert ListingIn(texto="https://auto.mercadolibre.com.mx/MLM-1-honda_JM").texto is None
+
+
+@pytest.mark.parametrize("raro", [
+    {"anuncio": "Honda"}, {"anuncio": {"ano": "18", "precio": "a tratar", "marca": {"a": 1}}}, {"invoice_extra": "x"},
+    {"repuve_sello": "x" * 5000}, {"repuve_sello": 7}, {"invoice_qr": "x" * 5000}, {"niv_auto": "19X"}, {"niv_auto": 19},
+])
+def test_lo_opcional_mal_escrito_no_impide_pedir_el_reporte(raro) -> None:
+    assert _reporte_guardado(**raro).plate == PLACA
 
 
 def test_la_placa_y_el_niv_viajan_juntos() -> None:

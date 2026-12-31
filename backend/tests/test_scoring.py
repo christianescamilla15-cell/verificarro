@@ -8,6 +8,7 @@ import pytest
 from app.analyzers.scoring import compute_score, populate, populate_for_delivery
 from app.models.report import (
     DescriptionFinding,
+    InvoiceData,
     ListingData,
     PhotoFinding,
     PriceEstimate,
@@ -255,6 +256,50 @@ def test_lo_que_ya_estaba_peor_no_mejora_por_faltar_repuve() -> None:
     despues = populate_for_delivery(_base_report(description_findings=graves, seller_findings=vendedor))
     assert antes.risk_level.value != "green"
     assert (despues.score, despues.risk_level, despues.summary) == (antes.score, antes.risk_level, antes.summary)
+
+
+_LIMPIO = RepuveResult(queried=True, is_stolen=False)
+
+
+@pytest.mark.parametrize(("sat", "leido_de", "riesgo"), [
+    ("cancelado", "qr", "red"), ("cancelado", "foto", "red"),
+    ("no_encontrado", "qr", "red"), ("no_coincide", "qr", "red"),
+    ("no_encontrado", "foto", "yellow"), ("no_coincide", None, "yellow"),  # puede ser una letra mal leída
+    ("vigente", "qr", "green"), (None, "qr", "green"),
+])
+def test_la_respuesta_del_sat_manda_en_la_entrega(sat, leido_de, riesgo) -> None:
+    rep = populate_for_delivery(_base_report(repuve=_LIMPIO, invoice=InvoiceData(sat_status=sat, leido_de=leido_de)))
+    assert (rep.risk_level.value, _risk_level(rep.score).value) == (riesgo, riesgo)
+    assert ("SAT" in rep.summary) == (riesgo != "green")
+
+
+@pytest.mark.parametrize("hallazgos", [
+    {"photo_findings": [PhotoFinding(photo_index=0, issue="rust", severity="high", note="x")]},
+    {"description_findings": [DescriptionFinding(flag="other", severity="high", excerpt="x")]},
+    {"seller_findings": [SellerFinding(flag="other", severity="high", note="x")]},
+])
+def test_con_un_hallazgo_grave_no_se_entrega_en_verde(hallazgos) -> None:
+    rep = populate_for_delivery(_base_report(repuve=_LIMPIO, **hallazgos))
+    assert (rep.score, rep.risk_level) == (69, RiskLevel.YELLOW)
+    assert "No encontramos alertas graves" not in rep.summary
+    # La fórmula del puntaje no cambió: es una regla de la entrega.
+    assert compute_score(_base_report(repuve=_LIMPIO, **hallazgos))[1] == RiskLevel.GREEN
+
+
+@pytest.mark.parametrize("rojo", [
+    {"repuve": RepuveResult(queried=True, is_stolen=True)}, {"repuve": _LIMPIO, "vin": True},
+])
+def test_en_la_entrega_el_numero_no_contradice_al_color(rojo) -> None:
+    rojo = dict(rojo)
+    if rojo.pop("vin", False):
+        rojo["vin_check"] = _vin_check("high")
+    rep = populate_for_delivery(_base_report(**rojo))
+    assert (rep.score, rep.risk_level) == (39, RiskLevel.RED)
+
+
+def test_el_resumen_dice_que_quedo_sin_revisar() -> None:
+    rep = populate_for_delivery(_base_report(repuve=_LIMPIO, sin_revisar={"anuncio": "x", "fotos": "y"}))
+    assert "Quedó sin revisar: el texto del anuncio, las fotos." in rep.summary
 
 
 # ---------------------------------------------------------------------------

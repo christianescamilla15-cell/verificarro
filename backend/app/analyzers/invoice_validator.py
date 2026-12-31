@@ -3,18 +3,19 @@
 Cuando el smart scanner extrae datos de una factura (CFDI), comparamos
 contra el listing del anuncio. Discrepancias = bandera roja:
 
-- Marca/modelo/año del listing ≠ marca/modelo/año de la factura → high
-- VIN en factura ≠ VIN escaneado → high (placa clonada o factura ajena)
-- RFC del receptor en factura ≠ vendedor del listing → medium
-
-Por ahora la "comparación" es heurística string-based. Cuando crezca
-el dataset podemos meter normalización fuzzy (Honda Motor Co. vs Honda).
+- Otra marca → high; si alguna no se reconoce, medium
+- Otro modelo → medium: el mismo auto se escribe de muchas formas (Chevy / Pop, 320i / Serie 3)
+- Año con más de 1 de diferencia → medium, más de 3 → high
+- NIV en factura ≠ NIV de los papeles → high; con una o dos letras distintas, medium
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
+
+from app.analyzers.makes import plain, same_make
+from app.analyzers.vin_decoder import compare_vins, normalize_vin
 
 
 @dataclass(frozen=True)
@@ -53,39 +54,32 @@ def validate_invoice_against_listing(
     if not invoice_extra:
         return findings
 
-    inv_make = str(invoice_extra.get("marca") or "").strip().lower()
-    inv_model = str(invoice_extra.get("modelo") or "").strip().lower()
+    inv_make = str(invoice_extra.get("marca") or "").strip()
+    inv_model = str(invoice_extra.get("modelo") or "").strip()
     inv_year_raw = invoice_extra.get("año") or invoice_extra.get("ano")
     inv_year = _coerce_year(inv_year_raw)
-    inv_vin = str(invoice_extra.get("niv") or invoice_extra.get("vin") or "").strip().upper()
+    inv_vin = normalize_vin(str(invoice_extra.get("niv") or invoice_extra.get("vin") or ""))
 
-    listing_make_l = (listing_make or "").strip().lower()
-    listing_model_l = (listing_model or "").strip().lower()
+    same = same_make(inv_make, listing_make)
+    if plain(inv_make) and plain(listing_make) and not same:
+        findings.append(InvoiceValidationFinding(
+            severity="medium" if same is None else "high",
+            message=(
+                f"La factura dice marca {inv_make} y el anuncio dice {listing_make}. Compara la factura con el auto: "
+                "puede ser de otro."
+            ),
+        ))
 
-    # Marca
-    if inv_make and listing_make_l and inv_make != listing_make_l:
-        # Tolerar substring match (Honda vs Honda Motor)
-        if not (inv_make in listing_make_l or listing_make_l in inv_make):
-            findings.append(InvoiceValidationFinding(
-                severity="high",
-                message=(
-                    f"FACTURA dice marca '{inv_make.upper()}' pero el "
-                    f"anuncio dice '{listing_make}'. Discrepancia grave — "
-                    "verifica que la factura corresponda a este auto."
-                ),
-            ))
-
-    # Modelo
-    if inv_model and listing_model_l and inv_model != listing_model_l:
-        if not (inv_model in listing_model_l or listing_model_l in inv_model):
-            findings.append(InvoiceValidationFinding(
-                severity="high",
-                message=(
-                    f"FACTURA dice modelo '{inv_model.title()}' pero el "
-                    f"anuncio dice '{listing_model}'. La factura puede no "
-                    "corresponder a este auto."
-                ),
-            ))
+    # Sin espacios: «CR-V», «CR V» y «CRV» son el mismo.
+    a, b = (plain(m).replace(" ", "") for m in (inv_model, listing_model))
+    if a and b and a not in b and b not in a:
+        findings.append(InvoiceValidationFinding(
+            severity="medium",
+            message=(
+                f"La factura dice modelo {inv_model} y el anuncio dice {listing_model}. Pregunta por qué y compara la "
+                "factura con el auto."
+            ),
+        ))
 
     # Año (tolera ±1 por modelo año vs año fabricación)
     if inv_year and listing_year and listing_year > 1990:
@@ -95,23 +89,20 @@ def validate_invoice_against_listing(
             findings.append(InvoiceValidationFinding(
                 severity=severity,
                 message=(
-                    f"FACTURA dice año {inv_year} pero el anuncio dice "
-                    f"{listing_year} (diferencia {diff} años). Pregúntale "
-                    "al vendedor o no compres."
+                    f"La factura es de un auto {inv_year} y el anuncio dice {listing_year}. El año cambia mucho el "
+                    "precio: aclara cuál es."
                 ),
             ))
 
-    # VIN
-    if inv_vin and scanned_vin:
-        if inv_vin.replace("-", "").replace(" ", "") != scanned_vin.replace("-", "").replace(" ", ""):
-            findings.append(InvoiceValidationFinding(
-                severity="high",
-                message=(
-                    f"FACTURA dice NIV '{inv_vin}' pero el VIN físico "
-                    f"escaneado es '{scanned_vin}'. POSIBLE PLACA CLONADA "
-                    "o factura ajena — no compres."
-                ),
-            ))
+    difference = compare_vins(inv_vin, scanned_vin) if inv_vin and scanned_vin else "igual"
+    if difference != "igual":
+        findings.append(InvoiceValidationFinding(
+            severity="medium" if difference == "casi" else "high",
+            message=(
+                f"La factura trae el NIV {inv_vin} y el que nos diste es {scanned_vin}. Compáralos letra por letra: si "
+                "no son iguales, no pagues."
+            ),
+        ))
 
     return findings
 

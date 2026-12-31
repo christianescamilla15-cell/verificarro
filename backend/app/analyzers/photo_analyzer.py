@@ -127,8 +127,7 @@ async def analyze_photos(
     """
     settings = get_settings()
     if not settings.anthropic_api_key:
-        logger.warning("ANTHROPIC_API_KEY ausente — skip análisis de fotos")
-        return []
+        raise RuntimeError("ANTHROPIC_API_KEY ausente: no se revisaron las fotos")
 
     # M-8: filtrar URLs por allowlist SSRF antes de mandar a Anthropic.
     from app.services.photo_fetcher import _check_url_safe
@@ -142,7 +141,7 @@ async def analyze_photos(
 
     photos = safe_urls
     if not photos:
-        return []
+        raise RuntimeError("Ninguna foto se puede abrir")
 
     import anthropic
 
@@ -158,13 +157,10 @@ async def analyze_photos(
         return_exceptions=True,
     )
 
-    findings: list[PhotoFinding] = []
-    for r in results:
-        if isinstance(r, BaseException):
-            logger.warning("Análisis de foto falló: %s", r)
-            continue
-        findings.extend(r)
-    return findings
+    reviewed = [r for r in results if not isinstance(r, BaseException)]
+    if not reviewed:
+        raise RuntimeError("No se pudo revisar ninguna foto")
+    return [finding for r in reviewed for finding in r]
 
 
 async def _analyze_one(client, photo_index: int, photo_url: str) -> list[PhotoFinding]:
@@ -204,11 +200,11 @@ async def _analyze_one(client, photo_index: int, photo_url: str) -> list[PhotoFi
             photo_url,
             exc,
         )
-        return []
+        raise
 
     text_blocks = [b for b in response.content if getattr(b, "type", "") == "text"]
     if not text_blocks:
-        return []
+        raise RuntimeError(f"Sin respuesta para la foto #{photo_index}")
     raw = getattr(text_blocks[0], "text", "")
     return parse_findings(raw, photo_index=photo_index)
 

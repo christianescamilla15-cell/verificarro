@@ -25,7 +25,7 @@ import hashlib
 import logging
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
@@ -34,7 +34,7 @@ from app.analyzers.plates import is_valid_plate, normalize_plate
 from app.analyzers.rules_version import current_rules_version
 from app.db.models import ReportRecord, ReportStatus
 from app.db.session import SessionDep
-from app.models.report import AnalyzeRequest, InvoiceExtra, ListingIn
+from app.models.report import AnalyzeRequest, InvoiceExtra, ListingIn, ScannedVin, only_dict, short_text
 from app.rate_limit import limiter
 from app.services.invoice_qr import parse_sat_qr, read_sat_qr
 from app.services.pipeline import run_preview_pipeline
@@ -72,16 +72,21 @@ class PlateScanRequest(BaseModel):
     )
     manual_plate: str | None = Field(default=None, max_length=16)
     manual_vin: str | None = Field(default=None, max_length=24)
-    invoice_extra: InvoiceExtra | None = Field(
+    invoice_extra: Annotated[InvoiceExtra | None, only_dict] = Field(
         default=None, description="Factura leída en un escaneo anterior; se guarda con el reporte previo",
     )
-    invoice_qr: str | None = Field(
-        default=None, max_length=600, description="Texto del QR de la factura, si la cámara ya lo leyó en el teléfono",
+    invoice_qr: Annotated[str | None, short_text(600)] = Field(
+        default=None, description="Texto del QR de la factura, si la cámara ya lo leyó en el teléfono",
     )
-    repuve_sello: str | None = Field(
-        default=None, max_length=1000, description="Lo que contestó `/api/repuve/screenshot` para este mismo auto",
+    repuve_sello: Annotated[str | None, short_text(1000)] = Field(
+        default=None, description="Lo que contestó `/api/repuve/screenshot` para este mismo auto",
     )
-    anuncio: ListingIn | None = Field(default=None, description="Datos copiados de un anuncio que no podemos abrir")
+    anuncio: Annotated[ListingIn | None, only_dict] = Field(
+        default=None, description="Lo que la persona pegó o escribió del anuncio, traiga o no liga",
+    )
+    niv_auto: ScannedVin = Field(
+        default=None, description="NIV leído en el auto. `manual_vin` es el de los papeles; el reporte los compara",
+    )
 
 
 class PlateScanResponse(BaseModel):
@@ -242,12 +247,8 @@ async def scan_plate(
         invoice_extra = body.invoice_extra.model_dump(exclude_none=True)
         report.invoice = build_invoice_data(AnalyzeRequest(invoice_extra=invoice_extra))
     if body.anuncio:
-        ad = body.anuncio
-        report.listing = report.listing.model_copy(update={
-            "title": " ".join(filter(None, (ad.marca, ad.modelo, str(ad.ano or "")))) or report.listing.title,
-            "make": ad.marca or "", "model": ad.modelo or "", "year": ad.ano or 0, "price_mxn": ad.precio or 0,
-            "description": ad.texto or "",
-        })
+        report.listing = report.listing.model_copy(update=body.anuncio.as_listing())
+    report.niv_auto = body.niv_auto
 
     listing_hash = _hash_preview(plate=plate, vin=vin)
     record = ReportRecord(

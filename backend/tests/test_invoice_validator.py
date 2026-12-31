@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.analyzers.invoice_validator import (
     _coerce_year,
     validate_invoice_against_listing,
@@ -43,12 +45,36 @@ def test_make_substring_match_no_alert() -> None:
     assert not any("marca" in f.message for f in findings)
 
 
-def test_model_mismatch_high() -> None:
+def test_model_mismatch_medium() -> None:
+    """Media, no alta: no hay lista de modelos y el mismo auto se escribe de muchas formas."""
     extra = {"modelo": "Accord"}
     findings = validate_invoice_against_listing(
         extra, listing_make="Honda", listing_model="Civic",
     )
-    assert any(f.severity == "high" and "modelo" in f.message.lower() for f in findings)
+    assert [f.severity for f in findings] == ["medium"]
+    assert "modelo" in findings[0].message
+
+
+@pytest.mark.parametrize(("factura", "anuncio"), [
+    (("SEAT", "LEON"), ("Seat", "León")),
+    (("VOLKSWAGEN DE MEXICO", "JETTA"), ("VW", "Jetta")),
+    (("MERCEDES-BENZ", "C 200"), ("Mercedes Benz", "C200")),
+    (("HONDA", "CR-V EX"), ("Honda", "CRV")),
+    (("CHRYSLER", "JOURNEY"), ("Dodge", "Journey")),
+])
+def test_la_misma_marca_y_modelo_escritos_distinto_no_avisan(factura, anuncio) -> None:
+    extra = dict(zip(("marca", "modelo"), factura, strict=True))
+    assert validate_invoice_against_listing(extra, listing_make=anuncio[0], listing_model=anuncio[1]) == []
+
+
+def test_una_marca_que_no_se_reconoce_pregunta_sin_acusar() -> None:
+    finding, = validate_invoice_against_listing({"marca": "Nisan"}, listing_make="Nissan")
+    assert finding.severity == "medium"
+
+
+def test_niv_casi_igual_puede_ser_una_foto_mal_leida() -> None:
+    finding, = validate_invoice_against_listing({"niv": "19XFC2F58JE000007"}, scanned_vin="19XFC2F58JE000001")
+    assert finding.severity == "medium" and "letra por letra" in finding.message
 
 
 def test_year_within_tolerance_no_alert() -> None:
@@ -81,10 +107,7 @@ def test_vin_mismatch_high() -> None:
     findings = validate_invoice_against_listing(
         extra, scanned_vin="19XFC2F58JE000001",
     )
-    assert any(
-        f.severity == "high" and "PLACA CLONADA" in f.message
-        for f in findings
-    )
+    assert any(f.severity == "high" and "NIV" in f.message for f in findings)
 
 
 def test_vin_with_dashes_normalized_match() -> None:

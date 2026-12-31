@@ -16,7 +16,7 @@ import re
 from datetime import UTC, datetime
 
 from app.models.report import AnalyzeRequest, DescriptionFinding, InvoiceData
-from app.services.sat_verify import verify_cfdi
+from app.services.sat_verify import RFC_RE, UUID_RE, verify_cfdi
 
 logger = logging.getLogger(__name__)
 
@@ -105,31 +105,31 @@ async def build_invoice_data_with_verification(
     (educativo en lugar de validado).
     """
     invoice_data = build_invoice_data(req)
-    if not invoice_data:
-        return None
+    return await ask_sat(invoice_data) if invoice_data and can_ask_sat(invoice_data) else invoice_data
 
-    extra = req.invoice_extra or {}
-    uuid_val = invoice_data.folio_fiscal_uuid
-    rfc_emisor = invoice_data.rfc_emisor or extra.get("rfc_emisor")
-    rfc_receptor = invoice_data.rfc_receptor or extra.get("rfc_receptor")
-    total = invoice_data.total_mxn
 
-    if not (uuid_val and rfc_emisor and rfc_receptor and total):
-        return invoice_data
+def can_ask_sat(invoice: InvoiceData) -> bool:
+    """¿Están, y con la forma que piden, los cuatro datos que lleva la consulta al SAT?"""
+    rfcs = (invoice.rfc_emisor, invoice.rfc_receptor)
+    return bool(
+        invoice.total_mxn and UUID_RE.fullmatch(invoice.folio_fiscal_uuid or "")
+        and all(RFC_RE.fullmatch((rfc or "").strip().upper()) for rfc in rfcs)
+    )
 
+
+async def ask_sat(invoice: InvoiceData) -> InvoiceData:
+    """La factura con lo que contestó el SAT, o igual que llegó si no contestó."""
     try:
-        sat = await verify_cfdi(uuid_val, rfc_emisor, rfc_receptor, float(total))
+        sat = await verify_cfdi(
+            invoice.folio_fiscal_uuid or "", invoice.rfc_emisor or "", invoice.rfc_receptor or "",
+            float(invoice.total_mxn or 0),
+        )
     except Exception:  # noqa: BLE001
         logger.exception("SAT verify falló")
-        return invoice_data
-
+        return invoice
     if not sat.queried or sat.status in (None, "error"):
-        return invoice_data
-
-    return invoice_data.model_copy(update={
-        "sat_status": sat.status,
-        "sat_checked_at": datetime.now(UTC),
-    })
+        return invoice
+    return invoice.model_copy(update={"sat_status": sat.status, "sat_checked_at": datetime.now(UTC)})
 
 
 def sat_finding(invoice: InvoiceData) -> DescriptionFinding | None:

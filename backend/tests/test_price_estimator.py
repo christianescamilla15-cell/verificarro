@@ -91,13 +91,12 @@ def test_estimate_relaxes_tolerance_when_strict_filter_empty() -> None:
     assert est.fair_price_mxn == 220_000
 
 
-def test_estimate_no_year_filter_when_listing_year_unknown() -> None:
-    """Si el anuncio no trae año (year=0), no se filtra por año."""
+def test_estimate_without_year_gives_nothing() -> None:
+    """Sin año (year=0) no se compara contra autos de cualquier época: un Civic 2006 salía «68 % abajo»."""
     listing = _listing(year=0, kms=80_000)
     comps = [_comp(p, 2010 + i, 80_000) for i, p in enumerate([200_000, 220_000, 240_000, 260_000, 280_000])]
     est = estimate(listing, comps)
-    assert est.comparables_count == 5
-    assert est.fair_price_mxn == 240_000
+    assert (est.comparables_count, est.fair_price_mxn, est.delta_pct) == (0, None, None)
 
 
 def test_estimate_no_kms_filter_when_listing_is_new() -> None:

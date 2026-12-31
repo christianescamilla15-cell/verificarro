@@ -3,6 +3,8 @@
 El resultado vive en su teléfono hasta que paga. Al volver, el servidor necesita saber que es el mismo que leyó: sin
 sello, cualquiera podría mandar «sin reporte de robo» y sacar un reporte limpio, con nuestra marca, de un auto robado.
 
+El sello sólo lleva la placa o el NIV que se vio en la captura: el que no se vio no queda respaldado.
+
 El sello prueba que nosotros leímos eso de una captura; no prueba que la captura sea auténtica. Por eso el reporte
 siempre dice «según la captura que subiste».
 """
@@ -46,10 +48,10 @@ def unseal(token: str | None, *, plate: str | None, vin: str | None) -> RepuveRe
         claims = jwt.decode(token, _key(), algorithms=["HS256"], options={"require": ["exp"]})
     except jwt.PyJWTError:
         return None
-    same_plate = bool(plate) and claims.get("plate") == _id(plate)
-    same_vin = bool(vin) and claims.get("vin") == _id(vin)
-    if not (same_plate or same_vin):
+    pairs = {"plate": (claims.get("plate"), plate), "vin": (claims.get("vin"), vin)}
+    if any(sealed and asked and sealed != _id(asked) for sealed, asked in pairs.values()):
+        return None  # misma placa con otro NIV, o al revés: ya no es el auto de la captura
+    same = {name: asked for name, (sealed, asked) in pairs.items() if sealed and asked}
+    if not same:
         return None
-    return RepuveResult(
-        queried=True, plate=plate, vin=vin, source="captura", **{field: claims.get(field) for field in _FIELDS},
-    )
+    return RepuveResult(queried=True, source="captura", **same, **{field: claims.get(field) for field in _FIELDS})

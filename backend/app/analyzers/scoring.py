@@ -36,8 +36,10 @@ y una recomendación accionable.
 
 from __future__ import annotations
 
+from app.analyzers.vin_decoder import compare_vins
 from app.models.report import (
     DescriptionFinding,
+    InvoiceData,
     PhotoFinding,
     PriceEstimate,
     Report,
@@ -99,16 +101,59 @@ def populate(report: Report) -> Report:
 
 
 def populate_for_delivery(report: Report) -> Report:
-    """`populate` para un reporte que se entrega: sin la respuesta de REPUVE nunca sale en verde.
+    """`populate` para un reporte que se entrega: hay cosas que el puntaje solo no alcanza a decir.
 
-    El puntaje sólo resta lo malo que se encontró; no saber si es robado no resta, pero tampoco es «riesgo bajo».
+    - Rojo si el SAT canceló la factura, o si con los datos exactos del QR no la tiene o no coincide.
+    - Nunca verde con un hallazgo grave o con algo por salir de dudas (`_to_clear_up`): no saber si es robado no resta
+      puntos, pero tampoco es «riesgo bajo».
+    - El número nunca contradice al color: «75/100, alto riesgo» no se entiende.
     """
     populate(report)
-    if report.repuve.is_stolen is None and report.risk_level == RiskLevel.GREEN:
-        report.score, report.risk_level = _GREEN_MIN - 1, RiskLevel.YELLOW
-        reasons = ["Falta saber si tiene reporte de robo: consúltalo en REPUVE", *_compute_penalty(report)[1]]
-        report.summary = _build_summary(report, report.score, report.risk_level, reasons)
+    first = _to_clear_up(report) if report.risk_level == RiskLevel.GREEN else []
+    if sat_reason := _sat_reason(report.invoice):
+        report.risk_level = RiskLevel.RED
+        first = [sat_reason]
+    elif report.risk_level == RiskLevel.GREEN and (first or _has_grave(report)):
+        report.risk_level = RiskLevel.YELLOW
+    ceiling = {RiskLevel.RED: _YELLOW_MIN - 1, RiskLevel.YELLOW: _GREEN_MIN - 1}.get(report.risk_level, 100)
+    report.score = min(report.score, ceiling)
+    report.summary = _build_summary(
+        report, report.score, report.risk_level, [*first, *_compute_penalty(report)[1]],
+    )
     return report
+
+
+def _sat_reason(invoice: InvoiceData | None) -> str | None:
+    """Por qué la respuesta del SAT manda a rojo, o None. De una foto, «no la tiene» puede ser una letra mal leída."""
+    if invoice is None:
+        return None
+    if invoice.sat_status == "cancelado":
+        return "El SAT dice que la factura está cancelada"
+    if invoice.leido_de != "qr":
+        return None
+    return {
+        "no_encontrado": "El SAT no tiene esa factura",
+        "no_coincide": "El SAT tiene ese folio, pero con otros datos",
+    }.get(invoice.sat_status or "")
+
+
+def _to_clear_up(report: Report) -> list[str]:
+    """Dudas que se quitan con una consulta o comparando: en el teléfono estas mismas salen en amarillo."""
+    reasons = []
+    invoice, vin_check = report.invoice, report.vin_check
+    if report.repuve.is_stolen is None:
+        reasons.append("Falta saber si tiene reporte de robo: consúltalo en REPUVE")
+    papers = (vin_check.decoded.vin if vin_check else None, invoice.niv if invoice else None)
+    if report.niv_auto and any(niv and compare_vins(niv, report.niv_auto) == "casi" for niv in papers):
+        reasons.append("El NIV del auto y el de los papeles casi son iguales: compáralos letra por letra")
+    if invoice and invoice.sat_status in ("no_encontrado", "no_coincide"):
+        reasons.append("El SAT no encontró la factura con los datos que leímos: escanea su código QR")
+    return reasons
+
+
+def _has_grave(report: Report) -> bool:
+    findings = (*report.photo_findings, *report.exif_findings, *report.description_findings, *report.seller_findings)
+    return any(f.severity == "high" for f in findings)
 
 
 # ---------------------------------------------------------------------------
@@ -161,7 +206,7 @@ def _vin_penalty(vin_check, reasons: list[str]) -> int:
     med = sum(1 for a in vin_check.alerts if a.severity == "medium")
     if high:
         reasons.append(
-            "El NIV del auto no corresponde a lo que dice el anuncio"
+            "El NIV no cuadra con el anuncio o con los papeles"
         )
         return min(25 * high, 50)
     if med:
@@ -221,7 +266,7 @@ def _findings_penalty(
 
 
 def _count(n: int, one: str, many: str, where: str) -> str:
-    article = {"fotos": "las fotos", "descripción": "la descripción", "vendedor": "el vendedor"}[where]
+    article = {"fotos": "las fotos", "descripción": "el anuncio o la factura", "vendedor": "el vendedor"}[where]
     return f"{n} {one if n == 1 else many} en {article}"
 
 
@@ -265,25 +310,34 @@ def _build_summary(
         body = f"\n\nHallazgos principales:\n{bullets}"
         if len(reasons) > 3:
             body += f"\n  • Y {len(reasons) - 3} más, abajo"
+    if report.sin_revisar:
+        body += f"\n\nQuedó sin revisar: {', '.join(_PARTS[part] for part in report.sin_revisar)}."
     recommendation = _recommendation_for_risk(risk)
     return f"{head}{body}\n\n{recommendation}"
+
+
+_PARTS = {
+    "robo": "si tiene reporte de robo", "factura": "la factura ante el SAT", "anuncio": "el texto del anuncio",
+    "precio": "si el precio es justo", "fotos": "las fotos", "vendedor": "la cuenta de quien vende",
+}
 
 
 def _head_for_risk(score: int, risk: RiskLevel, report: Report) -> str:
     listing = report.listing
     titulo = listing.title or f"{listing.make} {listing.model}".strip() or "el anuncio"
+    titulo = titulo if titulo.startswith("(") else f"({titulo})"
     if risk == RiskLevel.GREEN:
         return (
-            f"Verificarro le da {score}/100 a este anuncio ({titulo}). "
+            f"Verificarro le da {score}/100 a este anuncio {titulo}. "
             "No encontramos alertas graves."
         )
     if risk == RiskLevel.YELLOW:
         return (
-            f"Verificarro le da {score}/100 a este anuncio ({titulo}). "
+            f"Verificarro le da {score}/100 a este anuncio {titulo}. "
             "Hay cosas por aclarar antes de soltar el cash."
         )
     return (
-        f"Verificarro le da {score}/100 a este anuncio ({titulo}). "
+        f"Verificarro le da {score}/100 a este anuncio {titulo}. "
         "Encontramos alertas graves: puedes perder el dinero o el auto."
     )
 

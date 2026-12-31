@@ -362,7 +362,9 @@ def _invoice_block(report: Report, styles: dict) -> list:
         if inv.sat_checked_at:
             rows.append(["SAT verificado", inv.sat_checked_at.strftime("%Y-%m-%d %H:%M UTC")])
     else:
-        rows.append(["Estado SAT", "Sin revisar: hacen falta folio, los dos RFC y el total, o el SAT no contestó"])
+        rows.append(["Estado SAT", "Sin revisar. " + report.sin_revisar.get(
+            "factura", "Hacen falta folio, los dos RFC y el total, o el SAT no contestó",
+        )])
 
     out = [
         Paragraph("La factura ante el SAT", styles["section"]),
@@ -379,10 +381,9 @@ def _price_block(report: Report, styles: dict) -> list:
     if p.fair_price_mxn is None or p.comparables_count == 0:
         return [
             Paragraph("Precio justo", styles["section"]),
-            Paragraph(
-                "No se pudo estimar precio justo (no hay comparables suficientes).",
-                styles["muted"],
-            ),
+            Paragraph(_safe(
+                report.sin_revisar.get("precio", "No encontramos suficientes autos iguales para comparar."),
+            ), styles["muted"]),
         ]
     delta_color = colors.HexColor("#16a34a")
     if p.delta_pct is not None and abs(p.delta_pct) > 15:
@@ -452,12 +453,12 @@ def _cross_listings_block(report: Report, styles: dict) -> list:
 def _findings_block(report: Report, styles: dict) -> list:
     out: list = [Paragraph("Señales de alerta", styles["section"])]
     out += _findings_subsection(
-        "Descripción del anuncio", report.description_findings, styles,
-        get_text=lambda f: f.excerpt,
+        "Texto del anuncio y factura", report.description_findings, styles,
+        get_text=lambda f: f.excerpt, unreviewed=report.sin_revisar.get("anuncio"),
     )
     out += _findings_subsection(
         "Fotos del anuncio", report.photo_findings, styles,
-        get_text=lambda f: f"Foto #{f.photo_index + 1}: {f.note}",
+        get_text=lambda f: f"Foto #{f.photo_index + 1}: {f.note}", unreviewed=report.sin_revisar.get("fotos"),
     )
     # EXIF findings (Quick win 2)
     exif = getattr(report, "exif_findings", []) or []
@@ -468,17 +469,18 @@ def _findings_block(report: Report, styles: dict) -> list:
         )
     out += _findings_subsection(
         "Vendedor", report.seller_findings, styles,
-        get_text=lambda f: f.note,
+        get_text=lambda f: f.note, unreviewed=report.sin_revisar.get("vendedor"),
     )
     return out
 
 
-def _findings_subsection(label: str, findings: list, styles: dict, *, get_text) -> list:
+def _findings_subsection(
+    label: str, findings: list, styles: dict, *, get_text, unreviewed: str | None = None,
+) -> list:
+    status = f"sin revisar. {_safe(unreviewed)}" if unreviewed else "sin banderas detectadas."
+    note = [Paragraph(f"<b>{label}:</b> {status}", styles["muted"]), Spacer(1, 4)]
     if not findings:
-        return [
-            Paragraph(f"<b>{label}:</b> sin banderas detectadas.", styles["muted"]),
-            Spacer(1, 4),
-        ]
+        return note
     rows = []
     for f in findings[:5]:
         sev = (f.severity or "low").upper()
@@ -486,8 +488,7 @@ def _findings_subsection(label: str, findings: list, styles: dict, *, get_text) 
             "HIGH": "#dc2626", "MEDIUM": "#d97706", "LOW": "#475569",
         }.get(sev, "#475569")
         rows.append([
-            Paragraph(f'<font color="{sev_color}"><b>{sev}</b></font>',
-                      styles["body"]),
+            Paragraph(f'<font color="{sev_color}"><b>{_SEVERITY_LABELS[(f.severity or "low")]}</b></font>', styles["body"]),
             Paragraph(_safe(get_text(f)), styles["body"]),
         ])
     table = Table(rows, colWidths=[0.9 * inch, 6.4 * inch])
@@ -501,6 +502,7 @@ def _findings_subsection(label: str, findings: list, styles: dict, *, get_text) 
     if len(findings) > 5:
         extra = f" (+{len(findings) - 5} más)"
     return [
+        *(note if unreviewed else []),
         Paragraph(f"<b>{label}{extra}</b>", styles["body"]),
         Spacer(1, 4),
         table,
