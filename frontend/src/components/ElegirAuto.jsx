@@ -1,15 +1,14 @@
-import { Plus } from 'lucide-react'
 import { FilaAuto } from './FilaAuto.jsx'
 import Ventana from './Ventana.jsx'
 
-/** «¿De cuál auto es?», cuando ya hay autos guardados a los que les falta ese dato. */
-export default function ElegirAuto({ autos, onElegir, onNuevo, onClose }) {
+/** «¿De cuál auto es?», cuando ya hay autos guardados y no se puede adivinar. */
+export default function ElegirAuto({ autos, onElegir, onNuevo, onClose, titulo = '¿De cuál auto es?' }) {
   return (
-    <Ventana titulo="¿De cuál auto es?" onClose={onClose}>
+    <Ventana titulo={titulo} onClose={onClose}>
       <ul className="lista-autos">
         {autos.map((auto) => <li key={auto.id}><FilaAuto auto={auto} onClick={() => onElegir(auto.id)} /></li>)}
       </ul>
-      <button className="secondary big ancho" onClick={onNuevo}><Plus size={18} /> Es otro auto</button>
+      <button className="secondary ancho" onClick={onNuevo}>Es otro auto</button>
     </Ventana>
   )
 }

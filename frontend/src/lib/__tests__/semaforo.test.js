@@ -3,7 +3,7 @@ import { ESENCIALES, PASOS } from '../guia.js'
 import { evaluar, estadoDePaso } from '../semaforo.js'
 
 const NIV = '19XFC2F58JE000001'
-const base = { placa: 'ABC123D', niv: '', nivAuto: '', anuncio: null, factura: null, repuve: null, respuestas: {}, pago: null, informe: null }
+const base = { placa: 'ABC123D', niv: '', nivAuto: '', anuncio: null, factura: null, repuve: null, respuestas: {}, pagos: [], informe: null }
 const con = (datos) => ({ ...base, ...datos })
 const limpio = { is_stolen: false, has_legal_status: true }
 const respuestas = (ids, valor = 'si') => Object.fromEntries(ids.map((id) => [id, valor]))
@@ -35,9 +35,16 @@ describe('colores', () => {
     ['NIV igual', con({ niv: NIV, nivAuto: NIV, respuestas: respuestas(['robo', 'factura', 'dueno']) }), 'verde'],
     ['NIV de la factura contra el del auto', con({ factura: { niv: NIV }, nivAuto: '3VWFE21C04M000001' }), 'rojo'],
     ['NIV con un carácter distinto', con({ niv: NIV, nivAuto: NIV.replace(/1$/, '7') }), 'amarillo'],
-    ['factura cancelada', con({ informe: { sat: 'cancelado' }, factura: { leido_de: 'foto' } }), 'rojo'],
-    ['factura inexistente leída del QR', con({ informe: { sat: 'no_encontrado' }, factura: { leido_de: 'qr' } }), 'rojo'],
-    ['factura inexistente leída de una foto', con({ informe: { sat: 'no_encontrado' }, factura: { leido_de: 'foto' } }), 'amarillo'],
+    ['factura cancelada', con({ informe: { folio: 'A-1', sat: 'cancelado' }, factura: { folio_fiscal_uuid: 'a-1', leido_de: 'foto' } }), 'rojo'],
+    ['factura inexistente leída del QR', con({ informe: { folio: 'A', sat: 'no_encontrado' }, factura: { folio_fiscal_uuid: 'A', leido_de: 'qr' } }), 'rojo'],
+    ['factura inexistente leída de una foto', con({ informe: { folio: 'A', sat: 'no_encontrado' }, factura: { folio_fiscal_uuid: 'A', leido_de: 'foto' } }), 'amarillo'],
+    ['vigente, pero de otra factura', con({ informe: { folio: 'A', sat: 'vigente' }, factura: { folio_fiscal_uuid: 'B' }, respuestas: respuestas(['robo', 'niv', 'dueno']) }), 'gris'],
+    ['el reporte pagado salió en rojo', con({ informe: { sat: null, nivel: 'red' }, respuestas: respuestas(TODAS) }), 'rojo'],
+    ['el reporte en rojo era de otra factura', con({ informe: { folio: 'A', sat: 'vigente', nivel: 'red' }, factura: { folio_fiscal_uuid: 'B' }, respuestas: respuestas(TODAS) }), 'verde'],
+    ['el NIV del anuncio no cuenta como papel', con({ anuncio: { niv: NIV, alertas: [] }, nivAuto: NIV, respuestas: respuestas(['robo', 'factura', 'dueno']) }), 'gris'],
+    ['el NIV del anuncio es de otro auto', con({ anuncio: { niv: NIV, alertas: [] }, nivAuto: '3VWFE21C04M000001' }), 'amarillo'],
+    ['mismo modelo con y sin acento', con({ factura: { marca: 'SEAT', modelo: 'LEON' }, anuncio: { marca: 'SEAT', modelo: 'León', alertas: [] }, respuestas: respuestas(TODAS) }), 'verde'],
+    ['otro modelo en la factura, pero el NIV ya cuadró', con({ factura: { modelo: 'Pop' }, anuncio: { modelo: 'Chevy', alertas: [] }, respuestas: respuestas(TODAS) }), 'verde'],
     ['SAT sin contestar', con({ informe: { sat: null }, respuestas: respuestas(['robo', 'niv', 'dueno']) }), 'gris'],
     ['anuncio que pide anticipo', con({ anuncio: { alertas: [{ severity: 'high', excerpt: "pide anticipo: 'x'" }] } }), 'rojo'],
     ['anuncio con prisa', con({ anuncio: { alertas: [{ severity: 'medium', excerpt: 'x' }] } }), 'amarillo'],

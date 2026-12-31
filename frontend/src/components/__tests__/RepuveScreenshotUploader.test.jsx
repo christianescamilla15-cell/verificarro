@@ -188,28 +188,17 @@ describe('RepuveScreenshotUploader', () => {
     })
   })
 
-  it('muestra warning cuando la confianza OCR es baja', async () => {
+  it('una captura que no se alcanza a leer no cuenta como buena, y dice qué hacer', async () => {
+    const porQue = 'En la captura no se alcanza a leer bien la placa ni el NIV de este auto. Súbela completa y nítida.'
     api.post.mockResolvedValue({
       ok: true,
-      data: {
-        queried: true,
-        is_stolen: false,
-        raw_status: 'sin_reportes',
-        ocr_confidence: 'low',
-        ocr_notes: 'foto borrosa pero legible',
-      },
+      data: { queried: false, is_stolen: null, raw_status: 'screenshot_ilegible', motivo: 'ilegible', sello: null, error: porQue, ocr_confidence: 'low' },
     })
-    const { container } = render(
-      <RepuveScreenshotUploader plate="ABC1234" onResult={() => {}} />,
-    )
-
-    fireEvent.change(findHiddenFileInput(container), {
-      target: { files: [makeImageFile()] },
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText(/baja confianza/i)).toBeInTheDocument()
-    })
+    const onResult = vi.fn()
+    const { container } = render(<RepuveScreenshotUploader plate="ABC1234" onResult={onResult} />)
+    fireEvent.change(findHiddenFileInput(container), { target: { files: [makeImageFile()] } })
+    expect(await screen.findByRole('alert')).toHaveTextContent(porQue)
+    expect(onResult).not.toHaveBeenCalled()
   })
 
   it('llama onCancel cuando se hace click en el boton X', () => {

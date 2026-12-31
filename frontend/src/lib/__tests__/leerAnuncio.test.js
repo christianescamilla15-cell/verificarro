@@ -15,6 +15,10 @@ it.each([
   ['Mini cooper 2014', { marca: 'Mini', modelo: 'cooper', ano: 2014 }],
   ['mini detalle en la puerta, tel 5512345678', {}], ['RAM 1500 2021', { marca: 'RAM', modelo: '1500', ano: 2021 }],
   ['Kia Rio https://auto.mercadolibre.com.mx/MLM-1234567890-kia-rio-2019-_JM?x=1', { marca: 'Kia', modelo: 'Rio', liga: 'https://auto.mercadolibre.com.mx/MLM-1234567890-kia-rio-2019-_JM?x=1' }],
+  ['Mazda 3 2018. Valor factura $389,900, lo dejo en $245,000', { marca: 'Mazda', modelo: '3', ano: 2018, precio: 245000 }],
+  ['Nissan March 2015, kilometraje 120 mil, precio 95 mil', { marca: 'Nissan', modelo: 'March', ano: 2015, precio: 95000 }],
+  ['Tsuru Nissan blanco 2010', { marca: 'Nissan', ano: 2010 }],
+  ['Kia Rio https://www.mercadolibre.com.mx/kia-rio/p/MLM123', { marca: 'Kia', modelo: 'Rio' }],
   ['', {}], ['2035 pesos, tel 55 1234 5678', {}],
 ])('del texto «%s» saca lo que se puede', (texto, esperado) => {
   const { modelo = '', ...resto } = esperado

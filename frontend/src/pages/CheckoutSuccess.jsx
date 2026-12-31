@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { api } from '../lib/api.js'
 import { guardarInforme } from '../lib/reporte.js'
+import Carro from '../carro/Carro.jsx'
+import Pantalla from '../components/Pantalla.jsx'
 import Retro from '../components/Retro.jsx'
 import Spinner from '../components/Spinner.jsx'
 import ReportView from './Report.jsx'
 
 const POLL_INTERVAL_MS = 2500
 const MAX_POLL_ATTEMPTS = 120  // ~5 min
+const VUELTA = ['frente', 'puerta', 'costado', 'atras'] // mientras espera, el carro da la vuelta
 
 export default function CheckoutSuccess() {
   const [params] = useSearchParams()
@@ -103,32 +106,26 @@ export default function CheckoutSuccess() {
     // cada incremento, generando timers paralelos y duplicando el polling.
   }, [externalRef])
 
-  if (error) {
-    return (
-      <main className="auth-card">
-        <h1>⚠️ {error}</h1>
-        <a href="/autos" className="primary">Volver a mis autos</a>
-        <Retro />
-      </main>
-    )
-  }
-
   if (report) {
-    return <ReportView reportData={report} pago={{ externalRef, token }} auto={auto} />
+    return <ReportView reportData={report} pago={{ externalRef, token }} auto={auto} onReporte={setReport} />
   }
 
   return (
-    <main className="auth-card">
-      <h1>{paymentStatus === 'paid' ? 'Generando tu reporte…' : 'Confirmando pago…'}</h1>
-      <Spinner message={
-        paymentStatus === 'paid'
-          ? 'Estamos analizando el anuncio. Esto toma ~30 segundos. No cierres esta página.'
-          : 'Esperando confirmación de Mercado Pago…'
-      } />
-      <p className="muted small">
-        Estado del pago: <strong>{paymentStatus || 'consultando…'}</strong>
-        {' · '} Intento {attempts + 1} de {MAX_POLL_ATTEMPTS}
-      </p>
-    </main>
+    <Pantalla fondo={error ? 'amarillo' : 'lila'} className="auth-card">
+      <div className="escenario"><Carro vista={VUELTA[attempts % VUELTA.length]} vidrio="" /></div>
+      {error ? (
+        <>
+          <h1>{error}</h1>
+          <a href="/autos" className="primary">Volver a mis autos</a>
+          <Retro />
+        </>
+      ) : (
+        <>
+          <h1>{paymentStatus === 'paid' ? 'Armando tu reporte' : 'Confirmando pago'}</h1>
+          <Spinner message={paymentStatus === 'paid'
+            ? 'Tarda como medio minuto. No cierres esta página.' : 'Esperando a Mercado Pago…'} />
+        </>
+      )}
+    </Pantalla>
   )
 }

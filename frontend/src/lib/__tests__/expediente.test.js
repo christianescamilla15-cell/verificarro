@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import copiaV1 from './copia_v1.json'
-import { borrar, borrarTodo, cambiar, crear, listar, nombreDe, responder, soloEnMemoria } from '../expediente.js'
+import { borrar, borrarTodo, cambiar, crear, listar, nivDePapeles, nombreDe, responder, soloEnMemoria } from '../expediente.js'
 
 const LLAVE = 'verificarro_autos_v1'
 const auto = (id) => listar().find((a) => a.id === id)
@@ -10,7 +10,11 @@ afterEach(() => { vi.restoreAllMocks(); localStorage.clear(); borrarTodo() })
 it('abre una copia guardada con el primer formato sin perder nada', () => {
   localStorage.setItem(LLAVE, JSON.stringify(copiaV1))
   const [civic, otro] = listar()
-  expect(civic).toMatchObject(copiaV1.autos[0])
+  const { pago, informe, ...igual } = copiaV1.autos[0]
+  expect(civic).toMatchObject(igual)
+  // Antes había un solo pago y el informe no decía de cuál factura era: era de la única que había.
+  expect(civic.pagos).toEqual([pago.ref])
+  expect(civic.informe).toEqual({ ...informe, ref: pago.ref, folio: igual.factura.folio_fiscal_uuid })
   // A la que le faltaban campos se le completan: las pantallas no preguntan si existen.
   expect(otro).toMatchObject({ placa: 'XYZ789Q', niv: '', factura: null, respuestas: {} })
 })
@@ -70,14 +74,26 @@ it('una prueba nueva deja sin efecto lo que se había contestado antes de tenerl
   cambiar(id, { repuve: { is_stolen: false } })
   expect(auto(id).respuestas).toEqual({ niv: 'no', factura: 'si', motor: 'no' })
   cambiar(id, { niv: '19XFC2F58JE000001' })
-  cambiar(id, { informe: { sat: 'cancelado', score: 40 } })
+  cambiar(id, { informe: { ref: 'r', folio: 'x', sat: 'cancelado', score: 40 } })
   expect(auto(id).respuestas).toEqual({ motor: 'no' })
 })
 
-it('con otra factura, lo que el SAT dijo de la anterior ya no cuenta, pero el reporte comprado sigue ahí', () => {
-  const id = crear({ factura: { total: 1 }, informe: { sat: 'vigente', score: 90 }, pago: { ref: 'r' } })
-  cambiar(id, { factura: { total: 2 } })
-  expect(auto(id)).toMatchObject({ informe: { sat: null, score: 90 }, pago: { ref: 'r' } })
+it('con otra factura caduca lo que se contestó mirando la anterior, y el reporte comprado sigue ahí', () => {
+  const respuestas = { niv: 'si', dueno: 'si', original: 'si', factura: 'si', motor: 'si' }
+  const id = crear({ factura: { folio_fiscal_uuid: 'A' }, pagos: ['r'], informe: { ref: 'r', folio: 'A', sat: 'vigente', score: 90 }, respuestas })
+  cambiar(id, { factura: { folio_fiscal_uuid: 'B' } })
+  expect(auto(id)).toMatchObject({ informe: { ref: 'r', folio: 'A' }, pagos: ['r'], respuestas: { motor: 'si' } })
+  expect(Object.keys(auto(id).respuestas)).toEqual(['motor'])
+})
+
+it('sin placa, lo que dijo REPUVE era del NIV: con otro NIV caduca', () => {
+  const id = crear({ factura: { niv: '19XFC2F58JE000001' }, repuve: { is_stolen: false } })
+  cambiar(id, { factura: { niv: '3VWFE21C04M000001' } })
+  expect(auto(id).repuve).toBeNull()
+})
+
+it('el NIV de los papeles es el de la factura aunque se haya escrito otro', () => {
+  expect(nivDePapeles(auto(crear({ niv: '3VWFE21C04M000001', factura: { niv: '19XFC2F58JE000001' } })))).toBe('19XFC2F58JE000001')
 })
 
 it('borrar quita sólo ese auto', () => {

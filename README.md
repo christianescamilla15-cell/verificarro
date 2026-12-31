@@ -16,7 +16,7 @@
 ## Stack
 
 - **Backend**: Python 3.12 + FastAPI + SQLAlchemy 2 async + Alembic + Postgres
-- **Frontend**: React 19 + Vite 8 + Radix Colors + React Router 7
+- **Frontend**: React 19 + Vite 8 + React Router 7; el carro en 3D es WebGL2 sin librerías (`frontend/src/carro/`)
 - **AI**: Claude Sonnet 4.6 (visión OCR placa/VIN/CFDI)
 - **Pagos**: Mercado Pago (Preference + Preapproval)
 - **Email**: Resend SMTP

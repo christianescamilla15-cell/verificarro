@@ -120,6 +120,7 @@ def motor() -> Iterator[Playwright]:
 
 @pytest.fixture(scope="session")
 def navegador(motor: Playwright) -> Iterator[Browser]:
-    browser = motor.chromium.launch()
+    # Sin tarjeta de video, Chromium dibuja el carro en 3D por programa sólo si se le permite.
+    browser = motor.chromium.launch(args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
     yield browser
     browser.close()

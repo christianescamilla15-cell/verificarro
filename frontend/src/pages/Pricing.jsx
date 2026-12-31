@@ -1,145 +1,53 @@
 import { Link } from 'react-router-dom'
-import {
-  CheckCircle2, ScanLine, ShieldCheck, Zap,
-  ArrowRight, MessageCircle,
-} from 'lucide-react'
+import Pantalla from '../components/Pantalla.jsx'
+
+const GRATIS = [
+  'Guardar y comparar los autos que quieras', 'Señales de alerta en el texto del anuncio',
+  'Reporte de robo: te llevamos a REPUVE y leemos el resultado', 'Leer la factura y compararla con el NIV y el anuncio',
+  'La guía de 12 puntos frente al auto',
+]
+const PLANES = [
+  { nombre: 'Básico', color: 'en-lila', precio: '$49', para: 'Para un auto. Pago único.', trae: [
+    'Qué contesta el SAT de la factura', 'Si el precio es justo, contra autos iguales',
+    'Qué se nota en las fotos del anuncio de Mercado Libre', 'Todo junto en un PDF, en tu correo',
+  ] },
+  { nombre: 'Premium', color: 'en-noche', precio: '$99', para: 'El mismo reporte, con ayuda.', trae: [
+    'Todo lo del Básico', 'Te ayudamos a leerlo y a decidir qué preguntar',
+  ] },
+]
+
+const Lista = ({ de }) => (
+  <ul className="lista-trae">
+    {de.map((texto) => <li key={texto}><i /><span>{texto}</span></li>)}
+  </ul>
+)
 
 /**
- * Página /precios — los 2 tiers de pago único (basic / premium).
+ * Precios: los dos reportes de pago único y todo lo que es gratis.
  *
- * Los planes mensuales (`search` y `dealer`) se retiraron de la venta el
- * 30-dic-2026: el pago sólo activaba un aviso en el tablero y no entregaba
- * los reportes, la API, las cuentas ni las alertas que se anunciaban. No
- * volver a publicarlos sin esas funciones y sus pruebas.
+ * Los planes mensuales (`search` y `dealer`) se retiraron de la venta el 30-dic-2026: el pago sólo activaba un aviso en
+ * el tablero y no entregaba lo que se anunciaba. No volver a publicarlos sin esas funciones y sus pruebas.
  */
 export default function Pricing() {
   return (
-    <main>
-      <section className="hero" style={{ paddingTop: 'var(--space-12)', paddingBottom: 'var(--space-8)' }}>
-        <span className="hero-eyebrow">
-          <ShieldCheck size={14} strokeWidth={2.5} />
-          Precios transparentes · Sin suscripción
-        </span>
-        <h1>
-          Paga sólo cuando <span className="accent">desbloqueas el reporte</span>
-        </h1>
-        <p className="tagline">
-          Preview siempre gratis. Pago único por reporte, sin cargos
-          mensuales.
-        </p>
+    <Pantalla fondo="rosa">
+      <h1>Precios</h1>
+      <p className="nota">Sin mensualidades. Antes de pagar te decimos qué va a traer el reporte de tu auto.</p>
+      {PLANES.map(({ nombre, precio, para, trae, color }) => (
+        <section key={nombre} className={`franja ${color}`}>
+          <h2>{nombre}</h2>
+          <p className="precio-gigante"><span className="amount">{precio}</span> <small>MXN<br />por auto</small></p>
+          <p className="nota">{para}</p>
+          <Lista de={trae} />
+        </section>
+      ))}
+      <section className="franja en-crema">
+        <h2>Gratis, sin registrarte</h2>
+        <Lista de={GRATIS} />
+        <Link to="/" className="primary ancho">Empezar gratis</Link>
+        <p className="nota">El reporte se pide desde la pantalla de tu auto. Se paga con Mercado Pago: tarjeta, OXXO o SPEI.</p>
+        <p>¿Dudas? <a href="mailto:hola@verificarro.mx">hola@verificarro.mx</a></p>
       </section>
-
-      <section className="pricing-grid">
-        {/* Basic */}
-        <article className="pricing-tier">
-          <div className="pricing-icon"><ScanLine size={28} /></div>
-          <h3>Básico</h3>
-          <div className="pricing-price">
-            <span className="amount">$49</span>
-            <span className="period">MXN / reporte</span>
-          </div>
-          <p className="pricing-tagline">Para revisar 1 auto antes de comprarlo.</p>
-          <ul className="pricing-features">
-            <li><CheckCircle2 size={16} /> Score de riesgo + REPUVE básico</li>
-            <li><CheckCircle2 size={16} /> Análisis del anuncio con IA (~50 comparables, fotos, descripción)</li>
-            <li><CheckCircle2 size={16} /> Escaneo de VIN físico cuando veas el auto</li>
-            <li><CheckCircle2 size={16} /> Reporte PDF descargable</li>
-            <li><CheckCircle2 size={16} /> 6 links gob.mx pre-llenados</li>
-          </ul>
-          <Link to="/" className="primary big tier-cta">
-            Empezar con un reporte <ArrowRight size={18} />
-          </Link>
-        </article>
-
-        {/* Premium */}
-        <article className="pricing-tier">
-          <div className="pricing-icon"><Zap size={28} /></div>
-          <h3>Premium</h3>
-          <div className="pricing-price">
-            <span className="amount">$99</span>
-            <span className="period">MXN / reporte</span>
-          </div>
-          <p className="pricing-tagline">Lo del Básico + asesoría personal.</p>
-          <ul className="pricing-features">
-            <li><CheckCircle2 size={16} /> Todo lo de Básico</li>
-            <li><CheckCircle2 size={16} /> Soporte por <strong>WhatsApp directo</strong> con Christian (24h SLA)</li>
-            <li><CheckCircle2 size={16} /> Te ayudamos a interpretar el reporte si tienes dudas</li>
-            <li><CheckCircle2 size={16} /> Lista personalizada de preguntas para el vendedor</li>
-          </ul>
-          <Link to="/" className="primary big tier-cta">
-            Empezar Premium <ArrowRight size={18} />
-          </Link>
-        </article>
-
-      </section>
-
-      <section className="section">
-        <span className="section-eyebrow">Comparativa rápida</span>
-        <h2 className="section-title">¿Cuál tier me sirve?</h2>
-
-        <div className="pricing-compare">
-          <div className="compare-row compare-head">
-            <div></div>
-            <div>Básico</div>
-            <div>Premium</div>
-          </div>
-          <div className="compare-row">
-            <div>Reportes</div>
-            <div>1</div>
-            <div>1</div>
-          </div>
-          <div className="compare-row">
-            <div>Costo unitario efectivo</div>
-            <div>$49</div>
-            <div>$99</div>
-          </div>
-          <div className="compare-row">
-            <div>WhatsApp directo</div>
-            <div>—</div>
-            <div>✓</div>
-          </div>
-        </div>
-      </section>
-
-      <section className="final-cta">
-        <h2>Empieza con el preview gratis</h2>
-        <p>
-          Escanea cualquier placa, recibe el score y los datos REPUVE
-          básicos. Sin tarjeta, sin email. Decides después si pagas.
-        </p>
-        <Link to="/" className="primary big">
-          <ScanLine size={20} strokeWidth={2.4} />
-          Escanear placa ahora
-        </Link>
-      </section>
-
-      <section className="section faq">
-        <h2 className="section-title">Dudas comunes sobre los planes</h2>
-        <div className="faq-list">
-          <details>
-            <summary>¿Sustituye el reporte una revisión mecánica profesional?</summary>
-            <p>
-              No. Verificarro detecta fraudes documentales, fotos manipuladas,
-              precios fuera de mercado y placa clonada. Una revisión mecánica
-              sigue siendo necesaria — pero ya no vas a perder el tiempo
-              llevando al taller un auto que viene mal de origen.
-            </p>
-          </details>
-        </div>
-      </section>
-
-      <footer className="footer">
-        <p>
-          <CheckCircle2 size={12} style={{ display: 'inline', verticalAlign: '-2px' }} />
-          {' '}Verificarro · Hecho en México 🇲🇽 · Pagos vía Mercado Pago.
-        </p>
-        <p className="muted small">
-          ¿Dudas?{' '}
-          <a href="mailto:hola@verificarro.mx">
-            <MessageCircle size={12} style={{ verticalAlign: '-2px' }} /> hola@verificarro.mx
-          </a>
-        </p>
-      </footer>
-    </main>
+    </Pantalla>
   )
 }

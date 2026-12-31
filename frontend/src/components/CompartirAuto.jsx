@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Share2 } from 'lucide-react'
 import { nombreDe } from '../lib/expediente.js'
 
 /** Texto para mandarle a alguien de confianza. Nunca lleva RFC, nombres, placa ni NIV completos. */
@@ -28,7 +27,7 @@ export default function CompartirAuto({ auto, resultado }) {
   }
   return (
     <button type="button" className="secondary ancho" onClick={compartir}>
-      <Share2 size={18} /> {copiado ? 'Copiado: pégalo donde quieras' : 'Pedir opinión a alguien'}
+      {copiado ? 'Copiado: pégalo donde quieras' : 'Pedir opinión a alguien'}
     </button>
   )
 }

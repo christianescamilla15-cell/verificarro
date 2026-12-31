@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState } from 'react'
-import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Check, ExternalLink, HelpCircle, X } from 'lucide-react'
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import Carro from '../carro/Carro.jsx'
+import { piezasDe, POR_PASO } from '../carro/piezas.js'
 import Captura from '../components/Captura.jsx'
+import OtraVezAlSat from '../components/OtraVezAlSat.jsx'
+import Pantalla, { derramar } from '../components/Pantalla.jsx'
 import PaywallModal from '../components/PaywallModal.jsx'
 import RepuveScreenshotUploader from '../components/RepuveScreenshotUploader.jsx'
-import { IconoColor } from '../components/Semaforo.jsx'
-import Volver from '../components/Volver.jsx'
-import { cambiar, facturaCompleta, nivDePapeles, responder, useAuto } from '../lib/expediente.js'
+import { cambiar, facturaCompleta, nivDe, nivDePapeles, responder, useAuto } from '../lib/expediente.js'
 import { PASOS, pasoPorId } from '../lib/guia.js'
-import { sePuedePedir } from '../lib/reporte.js'
+import { precio } from '../lib/pesos.js'
+import { faltaElSat, sePuedePedir } from '../lib/reporte.js'
 import { estadoDePaso } from '../lib/semaforo.js'
 
 const REPUVE = 'https://www2.repuve.gob.mx:8443/ciudadania/'
 const SAT = 'https://verificacfdi.facturaelectronica.sat.gob.mx/default.aspx'
 
-/** La guía de un auto: una pregunta por pantalla. */
+const EN_CORTO = { verde: 'Bien', rojo: 'Alto', amarillo: 'Aguas', gris: 'Falta' }
+const DE_COLOR = { si: () => 'verde', no: (paso) => paso.no.color, nose: () => 'crema' }
+
+/** La guía de un auto: una pregunta por pantalla, y el carro volteado hacia lo que toca ver. */
 export default function Revisar() {
   const { id } = useParams()
   const auto = useAuto(id)
@@ -43,47 +48,57 @@ export default function Revisar() {
     const otro = PASOS.slice(n + 1).find(pendiente)
     navigate(otro ? `/auto/${id}/revisar?paso=${otro.id}` : `/auto/${id}`)
   }
-  function contestar(respuesta) {
+  function contestar(respuesta, toque) {
+    derramar(DE_COLOR[respuesta](paso), toque)
+    navigator.vibrate?.(12)
     responder(id, actual, respuesta)
     setCambiando(false)
     if (respuesta !== 'no') seguir()
   }
 
+  const salio = estado === 'bien' ? 'verde' : estado
+  const conHerramienta = HERRAMIENTAS[actual]
+
   return (
-    <main className="pagina revisar">
-      <Volver a={`/auto/${id}`}>Ver cómo va</Volver>
-      <div className="avance" role="img" aria-label={`Paso ${n + 1} de ${PASOS.length}`}>
-        {PASOS.map((p) => <i key={p.id} className={p === paso ? 'actual' : estadoDePaso(p, auto).estado === 'falta' ? '' : 'hecha'} />)}
-        <span>{n + 1} de {PASOS.length}{paso.esencial && ' · Esencial'}</span>
+    <Pantalla fondo={contestado ? salio : 'gris'} sola className="revisar con-carro">
+      <div className="arriba">
+        <Link to={`/auto/${id}`} className="cerrar" aria-label="Ver cómo va" />
+        <span role="img" aria-label={`Paso ${n + 1} de ${PASOS.length}`}>{n + 1} de {PASOS.length}</span>
+        <span>{paso.esencial ? 'Esencial' : paso.corto}</span>
       </div>
-      <h1 ref={titulo} tabIndex={-1}>{paso.pregunta}</h1>
-      <p className="como-se-revisa">{paso.como}</p>
+      <div className="escenario">
+        <Carro
+          vista={POR_PASO[actual].vista} piezas={piezasDe(auto, contestado ? null : actual)} placa={auto.placa}
+          vidrio={auto.anuncio?.precio ? precio(auto.anuncio.precio) : ''}
+        />
+      </div>
 
       {contestado ? (
         <>
-          <div className={`hallazgo-suelto es-${estado === 'bien' ? 'verde' : estado}`} role="status">
-            <IconoColor color={estado === 'bien' ? 'verde' : estado} />
-            <div>
-              <strong>{estado === 'bien' ? paso.bien : texto}</strong>
-              <p>{estado === 'bien' ? (fuente === 'comprobado' ? 'Comprobado.' : 'Lo revisaste tú.') : estado === 'gris' ? 'Queda pendiente.' : accion}</p>
-            </div>
+          <p className="veredicto gigante" aria-hidden="true">{EN_CORTO[salio]}</p>
+          <div className="dicho" role="status">
+            <strong>{estado === 'bien' ? paso.bien : texto}</strong>
+            <p>{estado === 'bien' ? (fuente === 'comprobado' ? 'Comprobado.' : 'Lo revisaste tú.') : estado === 'gris' ? 'Queda pendiente.' : accion}</p>
           </div>
-          <button className="primary big ancho" onClick={seguir}>Seguir</button>
-          <button className="link-button" onClick={() => setCambiando(true)}>{fuente === 'comprobado' ? 'Revisarlo otra vez' : 'Cambiar mi respuesta'}</button>
+          <h1 ref={titulo} tabIndex={-1} className="sr">{paso.pregunta}</h1>
+          <div className="pie">
+            <button className="primary ancho" onClick={seguir}>Seguir</button>
+            <button className="link-button" onClick={() => setCambiando(true)}>{fuente === 'comprobado' ? 'Revisarlo otra vez' : 'Cambiar mi respuesta'}</button>
+          </div>
         </>
       ) : (
         <>
-          {actual === 'robo' && <Robo auto={auto} />}
-          {actual === 'niv' && <CompararNiv auto={auto} />}
-          {actual === 'factura' && <Factura auto={auto} />}
+          <h1 ref={titulo} tabIndex={-1}>{paso.pregunta}</h1>
+          <p className="como-se-revisa">{paso.como}</p>
+          {conHerramienta?.({ auto })}
           <div className="respuestas">
-            <button className="respuesta" onClick={() => contestar('si')}><Check size={24} aria-hidden="true" /> Sí</button>
-            <button className="respuesta" onClick={() => contestar('no')}><X size={24} aria-hidden="true" /> No</button>
-            <button className="respuesta nose" onClick={() => contestar('nose')}><HelpCircle size={20} aria-hidden="true" /> No pude ver</button>
+            <button className="respuesta si" onClick={(e) => contestar('si', e)}>Sí</button>
+            <button className="respuesta no" onClick={(e) => contestar('no', e)}>No</button>
+            <button className="respuesta nose" onClick={(e) => contestar('nose', e)}>No pude ver</button>
           </div>
         </>
       )}
-    </main>
+    </Pantalla>
   )
 }
 
@@ -91,7 +106,9 @@ const Contesta = ({ children }) => <p className="separador">{children}</p>
 
 function Robo({ auto }) {
   const [abierto, setAbierto] = useState(false)
-  const dato = auto.placa || nivDePapeles(auto)
+  // Si con la placa REPUVE no encontró nada, se intenta con el NIV.
+  const niv = nivDe(auto), sinRegistro = auto.repuve?.raw_status === 'no_encontrado'
+  const dato = (sinRegistro && niv) || auto.placa || niv
   return (
     <div className="herramienta">
       {dato ? (
@@ -99,22 +116,22 @@ function Robo({ auto }) {
           <ol>
             <li>
               <a
-                className="primary big ancho" href={REPUVE} target="_blank" rel="noopener noreferrer"
+                className="primary ancho" href={REPUVE} target="_blank" rel="noopener noreferrer"
                 onClick={() => navigator.clipboard?.writeText(dato).catch(() => {})}
               >
-                Copiar {dato.length > 8 ? 'el NIV' : dato} y abrir REPUVE <ExternalLink size={18} aria-hidden="true" />
+                Copiar {dato.length > 8 ? 'el NIV' : dato} y abrir REPUVE
               </a>
             </li>
-            <li>Pégala, marca «No soy un robot» y toca <strong>Buscar</strong>.</li>
+            <li><span>Pégala, marca «No soy un robot» y toca <strong>Buscar</strong>.</span></li>
             <li>Vuelve aquí con el resultado:</li>
           </ol>
           <RepuveScreenshotUploader
-            plate={auto.placa} vin={nivDePapeles(auto)}
+            plate={auto.placa} vin={niv}
             onResult={({ is_stolen, has_legal_status, raw_status, sello }) =>
               cambiar(auto.id, { repuve: { is_stolen, has_legal_status, raw_status, sello } })}
           />
         </>
-      ) : <button className="primary big ancho" onClick={() => setAbierto(true)}>Poner la placa</button>}
+      ) : <button className="primary ancho" onClick={() => setAbierto(true)}>Poner la placa</button>}
       <Contesta>O contesta lo que viste:</Contesta>
       {abierto && <Captura tipo="placa" autoId={auto.id} onListo={() => setAbierto(false)} onClose={() => setAbierto(false)} />}
     </div>
@@ -154,19 +171,20 @@ function Factura({ auto }) {
     <div className="herramienta">
       {facturaCompleta(f) ? (
         <>
-          <p>Ya leímos la factura. Falta preguntarle al SAT:</p>
-          <button className="primary big ancho" onClick={() => setAbierto(sePuedePedir(auto) ? 'pago' : 'placa')}>Que Verificarro le pregunte · $49</button>
+          <p>{faltaElSat(auto) ? 'Cuando pagaste tu reporte, el SAT no contestó:' : 'Ya leímos la factura. Falta preguntarle al SAT:'}</p>
+          {faltaElSat(auto) ? <OtraVezAlSat referencia={auto.informe.ref} />
+            : <button className="primary ancho" onClick={() => setAbierto(sePuedePedir(auto) ? 'pago' : 'placa')}>Que lo haga Verificarro · $49</button>}
           <a
-            className="secondary big ancho" target="_blank" rel="noopener noreferrer"
+            className="secondary ancho" target="_blank" rel="noopener noreferrer"
             href={`${SAT}?${new URLSearchParams({ id: f.folio_fiscal_uuid, re: f.rfc_emisor, rr: f.rfc_receptor, tt: f.total })}`}
           >
-            Preguntarle yo, gratis <ExternalLink size={18} aria-hidden="true" />
+            Preguntarle yo, gratis
           </a>
         </>
       ) : (
         <>
           {f && <p>De la foto no salieron todos los datos. Con el código QR sí salen.</p>}
-          <button className="primary big ancho" onClick={() => setAbierto('factura')}>Escanear el QR de la factura</button>
+          <button className="primary ancho" onClick={() => setAbierto('factura')}>Escanear el QR de la factura</button>
         </>
       )}
       <Contesta>Si ya le preguntaste al SAT:</Contesta>
@@ -176,4 +194,8 @@ function Factura({ auto }) {
       )}
     </div>
   )
+}
+
+const HERRAMIENTAS = {
+  robo: (p) => <Robo {...p} />, niv: (p) => <CompararNiv {...p} />, factura: (p) => <Factura {...p} />,
 }

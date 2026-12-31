@@ -1,19 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate } from 'react-router-dom'
-import {
-  AlertTriangle, CheckCircle2, Clock, FileText, Search,
-  ShieldAlert, ShieldCheck, TrendingUp,
-} from 'lucide-react'
+import Pantalla from '../components/Pantalla.jsx'
 import { api } from '../lib/api.js'
 import { useAuth } from '../hooks/useAuth.js'
 
-/**
- * Tablero del usuario (dealer-friendly): stats, suscripción y últimos
- * reportes. Una sola request a `/api/auth/me/dashboard`.
- *
- * Si no hay sesión, redirigimos a /login. El header ya muestra el email,
- * así que no duplicamos identidad — el dashboard se enfoca en datos.
- */
+/** Los reportes de la cuenta, en una sola petición. Sin sesión, a iniciar sesión. */
 export default function Dashboard() {
   const { user, loading: authLoading } = useAuth()
   const [data, setData] = useState(null)
@@ -40,185 +31,75 @@ export default function Dashboard() {
   if (authLoading) return null
   if (!user) return <Navigate to="/login" replace />
 
-  if (loading) {
+  if (loading || error) {
     return (
-      <main className="dashboard">
+      <Pantalla fondo="noche">
         <h1>Tablero</h1>
-        <p className="muted">Cargando reportes…</p>
-      </main>
-    )
-  }
-
-  if (error) {
-    return (
-      <main className="dashboard">
-        <h1>Tablero</h1>
-        <div className="error">
-          <AlertTriangle size={16} /> {error}
-        </div>
-      </main>
+        {error ? <p className="error" role="alert">{error}</p> : <p className="nota">Cargando reportes…</p>}
+      </Pantalla>
     )
   }
 
   const { summary, subscription, reports } = data
   return (
-    <main className="dashboard">
-      <header className="dashboard-header">
-        <div>
-          <h1 style={{ margin: 0 }}>Tablero</h1>
-          <p className="muted" style={{ margin: '4px 0 0' }}>
-            Hola {user.email}. Aquí están tus reportes y tu plan.
-          </p>
-        </div>
-        <Link to="/" className="primary big" style={{ alignSelf: 'flex-start' }}>
-          <Search size={18} /> Nuevo reporte
-        </Link>
-      </header>
-
-      {subscription && (
-        <SubscriptionCard subscription={subscription} />
-      )}
-
+    <Pantalla fondo="noche">
+      <h1>Tablero</h1>
+      <p className="nota">{user.email}</p>
+      {subscription && <SubscriptionCard subscription={subscription} />}
       <section className="stats-grid">
-        <StatCard
-          icon={<FileText size={20} />}
-          label="Reportes totales"
-          value={summary.total_reports}
-        />
-        <StatCard
-          icon={<Clock size={20} />}
-          label="Últimos 30 días"
-          value={summary.reports_this_month}
-        />
-        <StatCard
-          icon={<TrendingUp size={20} />}
-          label="Score promedio"
-          value={summary.avg_score == null ? '—' : Math.round(summary.avg_score)}
-        />
-        <StatCard
-          icon={<ShieldAlert size={20} className="risk-red" />}
-          label="Reportes en rojo"
-          value={summary.high_risk_count}
-          tone="danger"
-        />
+        <StatCard label="Reportes totales" value={summary.total_reports} />
+        <StatCard label="Últimos 30 días" value={summary.reports_this_month} />
+        <StatCard label="Score promedio" value={summary.avg_score == null ? '—' : Math.round(summary.avg_score)} />
+        <StatCard label="Reportes en rojo" value={summary.high_risk_count} />
       </section>
-
-      <section className="dashboard-meta">
-        <span className="muted small">
-          Has gastado <strong>${summary.spent_mxn.toLocaleString('es-MX')} MXN</strong> en
-          {' '}{summary.total_reports} {summary.total_reports === 1 ? 'reporte' : 'reportes'}.
-        </span>
-      </section>
-
-      <section className="reports-list">
-        <h2>Últimos reportes</h2>
-        <p className="muted small">Cada reporte y su PDF están en el correo que te mandamos al pagarlo.</p>
-        {reports.length === 0 ? (
-          <div className="empty-state">
-            <p className="muted">Aún no has generado ningún reporte.</p>
-            <Link to="/" className="primary">
-              <Search size={16} /> Escanear mi primer auto
-            </Link>
-          </div>
-        ) : (
-          <ul className="report-rows">
-            {reports.map((r) => (
-              <ReportRow key={r.id} report={r} />
-            ))}
-          </ul>
-        )}
-      </section>
-    </main>
+      {reports.length === 0 ? (
+        <div className="final">
+          <p>Aún no has generado ningún reporte.</p>
+          <Link to="/" className="primary ancho">Revisar mi primer auto</Link>
+        </div>
+      ) : (
+        <>
+          <ul className="report-rows">{reports.map((r) => <ReportRow key={r.id} report={r} />)}</ul>
+          <p className="nota">
+            Has gastado <strong>${summary.spent_mxn.toLocaleString('es-MX')} MXN</strong> en{' '}
+            {summary.total_reports} {summary.total_reports === 1 ? 'reporte' : 'reportes'}. Cada uno, con su PDF, está en el correo
+            que te mandamos al pagarlo.
+          </p>
+          <Link to="/" className="primary ancho">Revisar otro auto</Link>
+        </>
+      )}
+    </Pantalla>
   )
 }
 
-
-function SubscriptionCard({ subscription }) {
-  const tierName = subscription.tier === 'search' ? 'Búsqueda activa' : 'Dealer / Lotero'
-  const expires = subscription.expires_at
-    ? new Date(subscription.expires_at).toLocaleDateString('es-MX', {
-        day: '2-digit', month: 'short', year: 'numeric',
-      })
-    : null
-  const usagePct = subscription.monthly_cap > 0
-    ? Math.min(100, Math.round((subscription.monthly_used / subscription.monthly_cap) * 100))
-    : 0
-
+function SubscriptionCard({ subscription: { tier, active, expires_at: vence, monthly_used: usados, monthly_cap: tope } }) {
   return (
-    <section className={`subscription-card ${subscription.active ? 'active' : 'expired'}`}>
-      <div className="subscription-header">
-        <div>
-          <span className="muted small">Tu plan</span>
-          <div className="subscription-tier">
-            {subscription.active
-              ? <ShieldCheck size={20} className="ok" />
-              : <AlertTriangle size={20} className="warn" />}
-            {tierName}
-          </div>
-        </div>
-        <div style={{ textAlign: 'right' }}>
-          <span className="muted small">
-            {subscription.active ? 'Renueva' : 'Venció'}
-          </span>
-          <div style={{ fontWeight: 'var(--fw-semibold)' }}>
-            {expires || '—'}
-          </div>
-        </div>
-      </div>
-      <div className="subscription-usage">
-        <div className="usage-bar">
-          <div
-            className={`usage-fill ${usagePct >= 80 ? 'high' : ''}`}
-            style={{ width: `${usagePct}%` }}
-          />
-        </div>
-        <div className="usage-label">
-          {subscription.monthly_used} / {subscription.monthly_cap} reportes
-          este periodo
-        </div>
-      </div>
+    <section className="nota">
+      <h3>{tier === 'search' ? 'Búsqueda activa' : 'Dealer / Lotero'}</h3>
+      <p>{active ? 'Renueva' : 'Venció'} {vence ? fecha(vence) : '—'}</p>
+      <div className="usage-bar"><div className="usage-fill" style={{ width: `${tope > 0 ? Math.min(100, (usados / tope) * 100) : 0}%` }} /></div>
+      <p>{usados} / {tope} reportes este periodo</p>
     </section>
   )
 }
 
+const StatCard = ({ label, value }) => (
+  <div className="stat-card"><div className="stat-label">{label}</div><div className="stat-value">{value}</div></div>
+)
 
-function StatCard({ icon, label, value, tone }) {
+const fecha = (cuando) => new Date(cuando).toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' })
+const COLOR = { green: 'verde', yellow: 'amarillo', red: 'rojo' }
+
+function ReportRow({ report: r }) {
   return (
-    <div className={`stat-card ${tone || ''}`}>
-      <div className="stat-icon">{icon}</div>
-      <div className="stat-label">{label}</div>
-      <div className="stat-value">{value}</div>
-    </div>
-  )
-}
-
-
-function ReportRow({ report }) {
-  const date = new Date(report.created_at).toLocaleDateString('es-MX', {
-    day: '2-digit', month: 'short', year: 'numeric',
-  })
-  const title = [report.year, report.make, report.model]
-    .filter(Boolean).join(' ') || report.plate || report.vin || 'Sin identificar'
-  const riskClass = `risk-${report.risk_level}`
-
-  return (
-    <li className="report-row">
-      <div className="report-row-link">
-        <div className="report-row-main">
-          <div className="report-row-title">{title}</div>
-          <div className="report-row-meta muted small">
-            {date}
-            {report.plate && <> · placa <strong>{report.plate}</strong></>}
-            {report.status === 'preview' && <> · solo preview</>}
-          </div>
-        </div>
-        <div className={`report-row-score ${riskClass}`}>
-          {report.score}
-          {report.risk_level === 'green' && <CheckCircle2 size={16} aria-label="riesgo bajo" />}
-          {report.risk_level === 'yellow' && <AlertTriangle size={16} aria-label="riesgo medio" />}
-          {report.risk_level === 'red' && <ShieldAlert size={16} aria-label="riesgo alto" />}
+    <li className={`report-row es-${COLOR[r.risk_level] ?? 'gris'}`}>
+      <div>
+        <div className="report-row-title">{[r.make, r.model, r.year].filter(Boolean).join(' ') || r.plate || r.vin || 'Sin identificar'}</div>
+        <div className="report-row-meta">
+          {fecha(r.created_at)}{r.plate && <> · placa <strong>{r.plate}</strong></>}{r.status === 'preview' && ' · sin pagar'}
         </div>
       </div>
+      <div className="report-row-score">{r.score}</div>
     </li>
   )
 }

@@ -50,18 +50,25 @@ const COMPROBAR = {
       ? hallazgo('amarillo', 'El NIV del auto y el de los papeles casi son iguales', 'Compáralos letra por letra: si de verdad cambia una, no pagues.')
       : hallazgo('rojo', 'El NIV del auto no es el de los papeles', PASOS[1].no.accion)
   },
-  factura: ({ informe, factura }) => SAT[informe?.sat]?.(factura?.leido_de === 'qr') ?? null,
+  // Lo que contestó el SAT vale para la factura por la que se preguntó, no para la que se puso después.
+  factura: (auto) => (esDeEstaFactura(auto) ? SAT[auto.informe.sat]?.(auto.factura.leido_de === 'qr') ?? null : null),
 }
 
+const mismoFolio = (a, b) => limpiar(a) === limpiar(b)
+/** ¿El reporte pagado preguntó por la factura que hoy tiene el auto? */
+export const esDeEstaFactura = ({ informe, factura }) => Boolean(informe?.folio) && mismoFolio(informe.folio, factura?.folio_fiscal_uuid)
+
 const parecido = (a, b) => {
-  const [x, y] = [limpiar(a), limpiar(b)]
+  const [x, y] = [a, b].map((t) => limpiar(String(t ?? '').normalize('NFD')))
   return !x || !y || x.includes(y) || y.includes(x)
 }
 
 /** Lo que se nota al juntar los papeles con el anuncio. */
-function cruces({ factura: f, anuncio: a, niv }) {
+function cruces(auto) {
+  const { factura: f, anuncio: a, niv, informe } = auto
   const vistos = []
-  const cruce = (id, texto, accion) => vistos.push({ id, ...hallazgo('amarillo', texto, accion) })
+  // Si el NIV del auto ya es el de los papeles, esos papeles son de este auto y el anuncio era el equivocado.
+  const cruce = (id, texto, accion, seAclaraCon = 'niv') => vistos.push({ id, seAclaraCon, ...hallazgo('amarillo', texto, accion) })
   if (f && a) {
     const otroAuto = !parecido(f.marca, a.marca) ? [f.marca, a.marca] : !parecido(f.modelo, a.modelo) ? [f.modelo, a.modelo] : null
     if (otroAuto) cruce('cruce-auto', `La factura dice ${otroAuto[0]} y el anuncio ${otroAuto[1]}`, 'Pregunta por qué, y compara la factura con el auto.')
@@ -69,8 +76,17 @@ function cruces({ factura: f, anuncio: a, niv }) {
       cruce('cruce-ano', `La factura es de un ${f.ano} y el anuncio de un ${a.ano}`, 'El año cambia mucho el precio: aclara cuál es.')
     }
   }
+  const papeles = nivDePapeles(auto)
+  if (a?.niv && [papeles, auto.nivAuto].some((otro) => otro && otro !== a.niv)) {
+    cruce('cruce-niv-anuncio', 'El NIV del anuncio no es el de este auto', 'Puede ser el anuncio de otro auto. Pregunta por qué.')
+  }
+  // Lo del SAT ya se dice aparte; y si después se cambió la factura, ese reporte era de otros papeles.
+  const deEstosPapeles = !informe?.folio || mismoFolio(informe.folio, f?.folio_fiscal_uuid)
+  if (informe?.nivel === 'red' && deEstosPapeles && (informe.sat ?? 'vigente') === 'vigente') {
+    vistos.push({ id: 'informe', ...hallazgo('rojo', 'Tu reporte completo salió en rojo', 'Ábrelo: ahí dice qué encontró y qué hacer.') })
+  }
   if (niv && f?.niv && limpiar(f.niv) !== niv) {
-    cruce('cruce-niv', 'El NIV que escribiste no es el que leímos en la factura', 'Compáralos letra por letra.')
+    cruce('cruce-niv', 'El NIV que escribiste no es el que leímos en la factura', 'Compáralos letra por letra.', null)
   }
   return vistos
 }
@@ -106,7 +122,8 @@ export function estadoDePaso(paso, auto) {
 export function evaluar(auto) {
   const pasos = PASOS.map((paso) => ({ id: paso.id, paso, ...estadoDePaso(paso, auto) }))
   const bien = pasos.filter((p) => p.estado === 'bien')
-  const alertas = [...pasos, ...cruces(auto), ...delAnuncio(auto.anuncio, new Set(bien.map((b) => b.id)))]
+  const yaBien = new Set(bien.map((b) => b.id))
+  const alertas = [...pasos, ...cruces(auto).filter((c) => !yaBien.has(c.seAclaraCon)), ...delAnuncio(auto.anuncio, yaBien)]
   const hallazgos = ['rojo', 'amarillo'].flatMap((color) => alertas.filter((h) => h.estado === color))
   const pendientes = pasos.filter((p) => p.estado === 'falta' || p.estado === 'gris')
   const hechas = bien.filter((p) => p.paso.esencial).length

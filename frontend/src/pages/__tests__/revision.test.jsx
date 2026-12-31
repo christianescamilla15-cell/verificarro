@@ -10,6 +10,8 @@ vi.mock('@vercel/analytics/react', () => ({ Analytics: () => null }))
 vi.mock('@vercel/speed-insights/react', () => ({ SpeedInsights: () => null }))
 
 import App from '../../App.jsx'
+import { PIEZAS, VISTAS } from '../../carro/motor.js'
+import { piezasDe, POR_PASO } from '../../carro/piezas.js'
 import { resumen } from '../../components/CompartirAuto.jsx'
 import { api } from '../../lib/api.js'
 import { crear, listar } from '../../lib/expediente.js'
@@ -129,4 +131,48 @@ it('lo que se comparte no lleva placa, NIV ni RFC', () => {
   expect(texto).not.toMatch(/ABC123D|19XFC|AAA0101|000001/)
   expect(texto).toMatch(/El motor necesita revisión/)
   expect(texto).toMatch(/verificarro\.mx/)
+})
+
+it('la guía pregunta cuál auto se va a revisar: no le contesta al último por adivinar', async () => {
+  crear({ anuncio: { marca: 'Kia', alertas: [] } })
+  abrir('/guia')
+  await toca('Revisar un auto paso a paso')
+  await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /es otro auto/i }))
+  await toca('Sí')
+  expect(listar()).toHaveLength(2)
+  expect(listar().find((a) => a.anuncio).respuestas).toEqual({})
+})
+
+it('al pegar otro anuncio no se quedan los datos del anterior', async () => {
+  api.post.mockResolvedValue({ ok: true, data: { alertas: [] } })
+  const id = crear({ anuncio: { texto: 'Honda Civic 2018 $230,000', marca: 'Honda', modelo: 'Civic', ano: 2018, precio: 230000, alertas: [] } })
+  abrir(`/auto/${id}/anuncio`)
+  const texto = await screen.findByLabelText('Texto del anuncio')
+  await userEvent.clear(texto)
+  await userEvent.type(texto, 'Nissan Versa 2020 $180,000')
+  await toca('Revisar el anuncio')
+  await screen.findByRole('heading', { level: 1, name: 'Nissan Versa 2020' })
+  expect(listar()[0].anuncio).toMatchObject({ marca: 'Nissan', modelo: 'Versa', ano: 2020, precio: 180000 })
+})
+
+it('si una pantalla truena, lo dice y deja reintentar', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  api.get.mockImplementation(() => { throw new Error('x') })
+  crear({ respuestas: null })
+  vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(() => { throw new Error('truena') })
+  abrir('/autos')
+  expect(await screen.findByRole('button', { name: 'Reintentar' })).toBeInTheDocument()
+  vi.restoreAllMocks()
+})
+
+it('cada paso pinta su pieza, y ninguna pieza es de dos pasos', () => {
+  expect(Object.keys(POR_PASO)).toEqual(PASOS.map((p) => p.id))
+  const piezas = Object.values(POR_PASO).flatMap((p) => p.piezas)
+  expect(new Set(piezas).size).toBe(piezas.length)
+  for (const p of piezas) expect(PIEZAS).toContain(p)
+  for (const { vista } of Object.values(POR_PASO)) expect(VISTAS).toHaveProperty(vista)
+  crear({ respuestas: { robo: 'si', niv: 'no', motor: 'nose' } })
+  const pintadas = piezasDe(listar()[0])
+  expect(pintadas).toMatchObject({ puertaDelIzq: '#6d0b22', cofre: 'falta', techo: 'falta' })
+  expect(pintadas).not.toHaveProperty('cajuela')
 })

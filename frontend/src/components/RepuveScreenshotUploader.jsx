@@ -1,7 +1,4 @@
 import { useRef, useState, useMemo } from 'react'
-import {
-  Camera, CheckCircle2, AlertCircle, RefreshCcw, X, FileText,
-} from 'lucide-react'
 import { api } from '../lib/api.js'
 import Spinner from './Spinner.jsx'
 
@@ -41,7 +38,6 @@ export default function RepuveScreenshotUploader({
   // idle | uploading | success | error
   const [previewUrl, setPreviewUrl] = useState(null)
   const [error, setError] = useState(null)
-  const [warning, setWarning] = useState(null)
   const isMobile = useMemo(detectIsMobile, [])
 
   function pickFile() {
@@ -51,7 +47,6 @@ export default function RepuveScreenshotUploader({
   function reset() {
     setStage('idle')
     setError(null)
-    setWarning(null)
     setPreviewUrl(null)
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
@@ -60,7 +55,6 @@ export default function RepuveScreenshotUploader({
     const file = e.target.files?.[0]
     if (!file) return
     setError(null)
-    setWarning(null)
 
     const isImage = file.type.startsWith('image/')
     const isPdf = file.type === 'application/pdf'
@@ -108,9 +102,6 @@ export default function RepuveScreenshotUploader({
       // Parser exitoso → entregamos al padre, que actualiza el reporte.
       if (data.queried) {
         setStage('success')
-        if (data.ocr_confidence === 'low' && data.ocr_notes) {
-          setWarning(`Lectura con baja confianza: ${data.ocr_notes}`)
-        }
         onResult?.(data)
         return
       }
@@ -157,7 +148,7 @@ export default function RepuveScreenshotUploader({
             onClick={onCancel}
             aria-label="Cancelar"
           >
-            <X size={16} />
+            Cancelar
           </button>
         )}
       </div>
@@ -167,14 +158,12 @@ export default function RepuveScreenshotUploader({
           mobile DEBE usar "Exportar a PDF". Desktop puede cualquiera. */}
       {isMobile ? (
         <p className="repuve-uploader-desc">
-          <FileText size={14} strokeWidth={2.4} aria-hidden="true" />{' '}
           Abajo del resultado, toca <strong>«Exportar a PDF»</strong> y súbelo aquí. En el celular REPUVE no
           deja tomar capturas.
         </p>
       ) : (
         <p className="repuve-uploader-desc">
-          <Camera size={14} strokeWidth={2.4} aria-hidden="true" />{' '}
-          En desktop: toma captura del resultado con{' '}
+          Toma captura del resultado con{' '}
           <kbd>Win+Shift+S</kbd> (Windows) o{' '}
           <kbd>Cmd+Shift+4</kbd> (Mac). Súbela aquí. También aceptamos
           el PDF si prefieres <strong>"Exportar a PDF"</strong>.
@@ -195,17 +184,7 @@ export default function RepuveScreenshotUploader({
           className="primary big repuve-uploader-cta"
           onClick={pickFile}
         >
-          {isMobile ? (
-            <>
-              <FileText size={20} strokeWidth={2.4} />
-              Subir PDF de REPUVE
-            </>
-          ) : (
-            <>
-              <Camera size={20} strokeWidth={2.4} />
-              Subir PDF o captura de REPUVE
-            </>
-          )}
+          {isMobile ? 'Subir PDF de REPUVE' : 'Subir PDF o captura de REPUVE'}
         </button>
       )}
 
@@ -224,24 +203,18 @@ export default function RepuveScreenshotUploader({
 
       {stage === 'success' && (
         <div className="repuve-uploader-status repuve-uploader-success">
-          <CheckCircle2 size={32} strokeWidth={2.4} />
           <strong>Listo, ya lo leímos</strong>
-          {warning && (
-            <small className="repuve-uploader-warning">{warning}</small>
-          )}
         </div>
       )}
 
       {stage === 'error' && (
         <div className="repuve-uploader-status repuve-uploader-error">
-          <AlertCircle size={28} strokeWidth={2.4} />
-          <p>{error}</p>
+          <p className="error" role="alert">{error}</p>
           <button
             type="button"
             className="secondary"
             onClick={reset}
           >
-            <RefreshCcw size={16} />
             Intentar de nuevo
           </button>
         </div>

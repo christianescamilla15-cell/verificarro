@@ -5,7 +5,7 @@ import PlateScanner from './PlateScanner.jsx'
 import VinScanner from './VinScanner.jsx'
 
 const yaEs = (datos) => (auto) => (datos.placa && auto.placa === datos.placa)
-  || (datos.niv && nivDePapeles(auto) === datos.niv)
+  || (datos.niv && nivDePapeles(auto) === datos.niv) || (datos.nivAuto && auto.nivAuto === datos.nivAuto)
   || (datos.factura?.folio_fiscal_uuid && auto.factura?.folio_fiscal_uuid === datos.factura.folio_fiscal_uuid)
 
 /**
@@ -39,7 +39,7 @@ export default function Captura({ tipo, autoId, onListo, onClose }) {
   return (
     <PlateScanner
       modo={tipo} onClose={onClose} onFactura={(factura) => guardar({ factura })}
-      onResult={({ plate, vin }) => guardar(plate ? { placa: plate } : { niv: vin })}
+      onResult={({ plate, vin, delAuto }) => guardar(plate ? { placa: plate } : { [delAuto ? 'nivAuto' : 'niv']: vin })}
     />
   )
 }

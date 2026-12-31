@@ -21,6 +21,9 @@ resolvía el captcha de REPUVE con ayuda del comprador, cuando esa página pide 
 - **Lo ya detectado es gratis.** Se cobra por lo que cuesta conseguir: respuesta del SAT, comparación de precio, fotos y PDF.
   Antes de pagar se dice qué traerá el reporte de ESE auto y qué le falta.
 - **Un reporte sin REPUVE no se entrega en verde** (`scoring.populate_for_delivery`).
+- **No se cobra dos veces por lo mismo.** Si el SAT no contestó cuando se pagó, se le vuelve a preguntar desde el reporte o la
+  guía sin otro cobro (`POST /api/payments/{referencia}/sat`). Con otra factura sí es otro reporte.
+- **«No se revisó» se dice** (`sin_revisar` en el reporte): nunca aparece como «sin señales de alerta».
 
 ## Alternativas
 - Guardarlo en el servidor con cuenta: pide registro antes de dar valor y nos hace custodios de datos de terceros.

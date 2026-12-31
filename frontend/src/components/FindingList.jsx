@@ -11,7 +11,7 @@ export default function FindingList({ title, findings, getText, emptyText }) {
   }
   return (
     <div className="finding-section">
-      <h3>{title} <span className="muted">({findings.length})</span></h3>
+      <h3>{title}</h3>
       <ul className="finding-list">
         {findings.map((f, i) => (
           <li key={i} className={`finding finding-${f.severity}`}>

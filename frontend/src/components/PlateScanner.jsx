@@ -1,7 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import {
-  X, Camera, Image as ImageIcon, ScanLine, AlertTriangle, RefreshCcw, CheckCircle2,
-} from 'lucide-react'
 import { api } from '../lib/api.js'
 import { prepararFoto } from '../lib/foto.js'
 import { leerQrDeFactura } from '../lib/leerQr.js'
@@ -77,6 +74,7 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
   const [cameraError, setCameraError] = useState(null)
   const [escrito, setEscrito] = useState('')
   const [conNiv, setConNiv] = useState(false)
+  const [deFoto, setDeFoto] = useState(false)
   const [captureAttempt, setCaptureAttempt] = useState(0)
   // Auto-capture inteligente — hint que se muestra al usuario sobre
   // qué falta para que el frame esté listo (luz, foco, posición, etc.)
@@ -381,7 +379,7 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
       // Plate o VIN normal → preview
       stopStream()
       autoCaptureCancelRef.current = true
-      onResult(res.data)
+      confirmar(res.data)
       return true
     }
     // Falló — recolectar el detail real para reportar al user al final
@@ -427,7 +425,16 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
       setStage('invoice_detected')
       return
     }
-    onResult(res.data)
+    confirmar(res.data)
+  }
+
+  // Una foto puede confundir una letra: lo leído se enseña para corregirlo antes de guardarlo.
+  function confirmar({ plate, vin }) {
+    setConNiv(!plate)
+    setEscrito(plate || vin || '')
+    setDeFoto(true)
+    setError(null)
+    setStage('mode')
   }
 
   function submitManual(e) {
@@ -436,7 +443,7 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
     const falta = conNiv ? faltaDelNiv(valor)
       : placaValida(valor) ? null : 'La placa lleva de 5 a 7 letras y números.'
     setError(falta)
-    if (!falta) onResult(conNiv ? { vin: valor } : { plate: valor })
+    if (!falta) onResult(conNiv ? { vin: valor, delAuto: deFoto } : { plate: valor })
   }
 
   return (
@@ -449,10 +456,8 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
     >
       <div className="vin-scanner" ref={modalRef} onClick={(e) => e.stopPropagation()}>
         <div className="vin-scanner-header">
-          <h2 id="plate-scanner-title"><ScanLine size={20} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />{esFactura || stage === 'invoice_detected' ? 'Factura del auto' : 'Placa del auto'}</h2>
-          <button onClick={handleOverlayClick} className="close-btn" aria-label="Cerrar">
-            <X size={22} />
-          </button>
+          <h2 id="plate-scanner-title">{esFactura || stage === 'invoice_detected' ? 'Factura del auto' : 'Placa del auto'}</h2>
+          <button onClick={handleOverlayClick} className="close-btn" aria-label="Cerrar" />
         </div>
 
         {stage === 'mode' && (
@@ -464,28 +469,26 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
             ) : (
               <form onSubmit={submitManual} className="manual-form" noValidate>
                 <label>
-                  {conNiv ? 'NIV (17 letras y números)' : 'Escribe la placa'}
-                  <input
-                    type="text" className="campo-placa" maxLength={conNiv ? 24 : 10} value={escrito}
+                  {deFoto ? 'Esto leímos. Compáralo y corrige lo que esté mal' : conNiv ? 'NIV de los papeles (17 letras y números)' : 'Escribe la placa'}
+                  <span className={conNiv ? undefined : 'de-placa'}><input
+                    type="text" className={conNiv ? 'campo-niv' : 'campo-placa'} maxLength={conNiv ? 24 : 10} value={escrito}
                     onChange={(e) => { setEscrito(e.target.value.toUpperCase()); setError(null) }}
                     placeholder={conNiv ? '3VWFE21C04M000001' : 'ABC123D'}
                     autoComplete="off" autoCapitalize="characters" spellCheck={false}
                     aria-invalid={Boolean(error)} autoFocus
-                  />
+                  /></span>
                 </label>
-                {error && <p className="error" role="alert"><AlertTriangle size={16} /> {error}</p>}
-                <button type="submit" className="primary big">Seguir</button>
-                <button type="button" className="link-button" onClick={() => { setConNiv(!conNiv); setEscrito(''); setError(null) }}>
+                {error && <p className="error" role="alert">{error}</p>}
+                <button type="submit" className="primary">Seguir</button>
+                <button type="button" className="link-button" onClick={() => { setConNiv(!conNiv); setEscrito(''); setDeFoto(false); setError(null) }}>
                   {conNiv ? 'Mejor la placa' : 'No tengo la placa, tengo el NIV'}
                 </button>
               </form>
             )}
-            <button onClick={openCamera} className={esFactura ? 'primary big' : 'secondary big'}>
-              <Camera size={20} strokeWidth={2.2} />
+            <button onClick={openCamera} className={esFactura ? 'primary' : 'secondary'}>
               {esFactura ? 'Abrir cámara' : 'Escanear con la cámara'}
             </button>
-            <button onClick={() => fileInputRef.current?.click()} className="secondary big">
-              <ImageIcon size={20} strokeWidth={2.2} />
+            <button onClick={() => fileInputRef.current?.click()} className="secondary">
               Subir una foto
             </button>
             {/* Sin `capture`: con él, Android abre la cámara y no deja elegir de la galería. */}
@@ -510,7 +513,7 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
               <div className={`vin-guide ${autoReady ? 'vin-guide-ready' : ''}`} />
               <div className={`auto-hint ${autoReady ? 'auto-hint-ready' : ''}`}>
                 {inFlightRef.current
-                  ? <span>Leyendo con IA…</span>
+                  ? <span>Leyendo…</span>
                   : <>
                       <span className="auto-hint-dot" aria-hidden="true" />
                       <span>{autoHint}</span>
@@ -518,9 +521,6 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
                 }
               </div>
             </div>
-            <p className="muted small" style={{ textAlign: 'center', marginTop: 8 }}>
-              Toca fuera de este recuadro para cerrar
-            </p>
           </>
         )}
 
@@ -531,7 +531,6 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
         {stage === 'invoice_detected' && (
           <div className="invoice-detected">
             <div className="invoice-detected-banner">
-              <CheckCircle2 size={22} />
               <strong>Leímos la factura</strong>
             </div>
             <p className="muted">
@@ -595,16 +594,16 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
             />
             <div className="actions">
               <button onClick={() => onFactura(invoiceData)} className="primary">
-                <CheckCircle2 size={18} /> Guardar y seguir
+                Guardar y seguir
               </button>
               {invoiceData?.leido_de === 'qr' && !invoiceData.marca && !invoiceData.niv && (
                 <button onClick={() => archivoFacturaRef.current?.click()} className="secondary">
-                  <ImageIcon size={18} /> Subir la factura completa
+                  Subir la factura completa
                 </button>
               )}
               {invoiceData?.leido_de !== 'qr' && (
                 <button onClick={() => { setInvoiceData(null); openCamera() }} className="secondary">
-                  <ScanLine size={18} /> Escanear el QR de la factura
+                  Escanear el QR de la factura
                 </button>
               )}
             </div>
@@ -614,11 +613,11 @@ export default function PlateScanner({ modo = 'placa', onResult, onFactura, onCl
         {stage === 'error' && (
           <div className="error-box">
             <p className="error" role="alert">
-              <AlertTriangle size={18} /> {error}
+              {error}
             </p>
             <div className="actions">
               <button onClick={() => { setError(null); setStage('mode') }} className="primary">
-                <RefreshCcw size={18} /> {esFactura ? 'Intentar otra vez' : 'Escribirla o intentar otra vez'}
+                {esFactura ? 'Intentar otra vez' : 'Escribirla o intentar otra vez'}
               </button>
             </div>
             {detalle && <details className="muted small"><summary>Detalle técnico</summary>{detalle}</details>}

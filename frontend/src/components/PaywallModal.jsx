@@ -1,12 +1,16 @@
-import { useRef, useState } from 'react'
-import { X, Lock, AlertTriangle, ShieldCheck } from 'lucide-react'
+import { useState } from 'react'
 import { api } from '../lib/api.js'
-import { cambiar, nombreDe } from '../lib/expediente.js'
-import { cuerpoDelReporte } from '../lib/reporte.js'
+import { cambiar } from '../lib/expediente.js'
+import { cuerpoDelReporte, tituloDelCobro } from '../lib/reporte.js'
 import { registrar, visitante } from '../lib/seguimiento.js'
-import { useModalA11y } from '../hooks/useModalA11y.js'
 import LoQueTrae from './LoQueTrae.jsx'
+import Ventana from './Ventana.jsx'
 import WhatsAppButton from './WhatsAppButton.jsx'
+
+const PLANES = [
+  { id: 'basic', nombre: 'Básico', precio: 49, texto: 'El reporte y su PDF' },
+  { id: 'premium', nombre: 'Premium', precio: 99, texto: 'Y te ayudamos a leerlo' },
+]
 
 /**
  * Pide el correo y abre Mercado Pago. Antes de cobrar manda todo lo que se juntó del auto (`cuerpoDelReporte`), porque
@@ -17,11 +21,6 @@ export default function PaywallModal({ auto, onClose }) {
   const [tier, setTier] = useState('basic')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
-  const modalRef = useRef(null)
-
-  // MOD-028: ESC cierra, focus trap intra-modal, restaura focus al
-  // elemento que abrió el modal cuando cierra.
-  useModalA11y(modalRef, onClose)
 
   async function handleUnlock(e) {
     e.preventDefault()
@@ -37,7 +36,7 @@ export default function PaywallModal({ auto, onClose }) {
       payer_email: email,
       listing_url: auto.anuncio?.liga || null,
       tier,
-      title_hint: nombreDe(auto).slice(0, 60),
+      title_hint: tituloDelCobro(auto),
       visitante: visitante(),
     }) : previo
     setLoading(false)
@@ -54,92 +53,36 @@ export default function PaywallModal({ auto, onClose }) {
         res.data.polling_token,
       )
     } catch { /* localStorage en modo privado puede fallar — ignorable */ }
-    cambiar(auto.id, { pago: { ref: res.data.external_reference, reporteId: previo.data.report_id } })
+    cambiar(auto.id, { pagos: [...auto.pagos, res.data.external_reference] })
     registrar('pago_iniciado', { monto: res.data.amount_mxn, moneda: 'MXN', plan: tier })
     window.location.href = res.data.init_point
   }
 
   return (
-    <div className="vin-scanner-overlay" role="dialog" aria-modal="true" aria-labelledby="paywall-modal-title">
-      <div className="vin-scanner paywall-modal" ref={modalRef}>
-        <div className="vin-scanner-header">
-          <h2 id="paywall-modal-title">
-            <Lock size={20} style={{ verticalAlign: '-3px', marginRight: 6, color: 'var(--accent-text)' }} />
-            Reporte completo
-          </h2>
-          <button onClick={onClose} className="close-btn" aria-label="Cerrar">
-            <X size={22} />
-          </button>
+    <Ventana titulo="Reporte completo" className="de-pago" onClose={onClose}>
+      <form onSubmit={handleUnlock} className="paywall-form">
+        <div className="tier-select">
+          {PLANES.map(({ id, nombre, precio, texto }) => (
+            <label key={id} className={`tier ${tier === id ? 'active' : ''}`}>
+              <input type="radio" name="tier" value={id} checked={tier === id} onChange={() => setTier(id)} />
+              <strong>{nombre}</strong>
+              <b>${precio}</b>
+              <small>{texto}</small>
+            </label>
+          ))}
         </div>
-
-        <form onSubmit={handleUnlock} className="paywall-form">
-          <label>
-            Tu correo (ahí te llega el reporte)
-            <input
-              type="email" required
-              placeholder="tu@email.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-
-          <div>
-            <p>Con lo que llevas, trae:</p>
-            <LoQueTrae auto={auto} />
-          </div>
-
-          <div className="tier-select">
-            <label className={`tier ${tier === 'basic' ? 'active' : ''}`}>
-              <input
-                type="radio" name="tier" value="basic"
-                checked={tier === 'basic'}
-                onChange={() => setTier('basic')}
-              />
-              <div>
-                <strong>Básico — $49 MXN</strong>
-                <small>El reporte completo y su PDF</small>
-              </div>
-            </label>
-            <label className={`tier ${tier === 'premium' ? 'active' : ''}`}>
-              <input
-                type="radio" name="tier" value="premium"
-                checked={tier === 'premium'}
-                onChange={() => setTier('premium')}
-              />
-              <div>
-                <strong>Premium — $99 MXN</strong>
-                <small>Lo mismo, y te ayudamos a leerlo</small>
-              </div>
-            </label>
-          </div>
-
-          <button type="submit" className="primary big" disabled={loading}>
-            <Lock size={18} />
-            {loading ? 'Abriendo Mercado Pago…' : `Pagar $${tier === 'basic' ? 49 : 99}`}
-          </button>
-
-          {error && (
-            <div className="error">
-              <AlertTriangle size={16} /> {error}
-            </div>
-          )}
-          <p className="micro-trust">
-            <ShieldCheck size={12} />
-            Pago seguro vía Mercado Pago · Tarjeta, OXXO, SPEI
-          </p>
-
-          {tier === 'premium' && (
-            <div className="paywall-wa-hint">
-              <p className="muted small" style={{ textAlign: 'center', marginBottom: 'var(--space-2)' }}>
-                Premium incluye soporte directo:
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'center' }}>
-                <WhatsAppButton variant="inline" label="Vista previa del soporte WA" />
-              </div>
-            </div>
-          )}
-        </form>
-      </div>
-    </div>
+        <LoQueTrae auto={auto} />
+        <label>
+          Tu correo (ahí te llega el reporte)
+          <input type="email" required placeholder="tu@email.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        {error && <p className="error" role="alert">{error}</p>}
+        <button type="submit" className="primary" disabled={loading}>
+          {loading ? 'Abriendo Mercado Pago…' : `Pagar $${PLANES.find((p) => p.id === tier).precio}`}
+        </button>
+        <p className="micro-trust">Pagas en Mercado Pago: tarjeta, OXXO o SPEI</p>
+        {tier === 'premium' && <WhatsAppButton variant="inline" label="Ver por dónde te ayudamos" />}
+      </form>
+    </Ventana>
   )
 }

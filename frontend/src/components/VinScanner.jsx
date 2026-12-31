@@ -142,7 +142,7 @@ export default function VinScanner({ listing, repuve, onResult, onNiv, onClose }
       <div className="vin-scanner" ref={modalRef}>
         <div className="vin-scanner-header">
           <h2 id="vin-scanner-title">NIV del auto</h2>
-          <button onClick={onClose} className="close-btn" aria-label="Cerrar">×</button>
+          <button onClick={onClose} className="close-btn" aria-label="Cerrar" />
         </div>
 
         {stage === 'camera' && (
@@ -156,7 +156,7 @@ export default function VinScanner({ listing, repuve, onResult, onNiv, onClose }
               <div className="vin-guide" />
             </div>
             <div className="actions">
-              <button onClick={capture} className="primary big">Tomar foto</button>
+              <button onClick={capture} className="primary">Tomar foto</button>
             </div>
             <details className="manual-vin">
               <summary>Escribirlo a mano</summary>
@@ -225,7 +225,7 @@ function FormaNiv({ valor, onCambio, onEnviar }) {
       <label>
         NIV ({niv.length} de 17)
         <input
-          type="text" className="campo-placa campo-niv" maxLength={24} value={valor}
+          type="text" className="campo-niv" maxLength={24} value={valor}
           onChange={(e) => onCambio(e.target.value.toUpperCase())} placeholder="3VWFE21C04M000001"
           autoComplete="off" autoCapitalize="characters" spellCheck={false}
         />
@@ -233,7 +233,7 @@ function FormaNiv({ valor, onCambio, onEnviar }) {
       {nivValido(niv) && !digitoCuadra(niv) && (
         <p className="muted small">Revísalo otra vez: el número de control no cuadra. En autos europeos es normal.</p>
       )}
-      <button type="submit" className="primary big">Está bien, guardar</button>
+      <button type="submit" className="primary">Está bien, guardar</button>
     </form>
   )
 }
@@ -246,35 +246,26 @@ function ScanResultView({ scan, check, onRetake, onClose }) {
   return (
     <div className={`scan-result scan-${status}`}>
       <div className="scan-banner">
-        {status === 'green' && <h3>✅ VIN coincide con el anuncio</h3>}
-        {status === 'yellow' && <h3>⚠️ Hay puntos a revisar</h3>}
-        {status === 'red' && <h3>🚨 ALERTA: NO COINCIDE — no compres</h3>}
+        {status === 'green' && <h3>El NIV es el del anuncio</h3>}
+        {status === 'yellow' && <h3>Hay puntos por aclarar</h3>}
+        {status === 'red' && <h3>No pagues: el NIV es de otro auto</h3>}
       </div>
 
-      {scan && (
-        <div className="scan-info">
-          <p><strong>VIN extraído:</strong> {scan.vin || '(no legible)'}</p>
-          <p><strong>Confianza del OCR:</strong> {scan.confidence}</p>
-          {scan.notes && <p className="muted">{scan.notes}</p>}
-        </div>
-      )}
+      {scan && <p><strong>NIV:</strong> {scan.vin || 'no se alcanzó a leer'}</p>}
 
       {check && (
         <div className="check-info">
           {check.decoded && (
             <p>
-              <strong>Decodificación VIN:</strong>{' '}
-              {check.decoded.manufacturer || 'desconocido'}
-              {check.decoded.year ? ` ${check.decoded.year}` : ''}
+              <strong>Lo que dice el NIV:</strong>{' '}
+              {check.decoded.manufacturer || 'marca desconocida'}{check.decoded.year ? ` ${check.decoded.year}` : ''}
               {check.decoded.country ? ` (${check.decoded.country})` : ''}
             </p>
           )}
           {check.alerts.length > 0 && (
             <ul className="check-alerts">
               {check.alerts.map((a, i) => (
-                <li key={i} className={`alert alert-${a.severity}`}>
-                  <strong>[{a.severity.toUpperCase()}]</strong> {a.message}
-                </li>
+                <li key={i} className={`finding finding-${a.severity}`}>{a.message}</li>
               ))}
             </ul>
           )}
@@ -282,7 +273,7 @@ function ScanResultView({ scan, check, onRetake, onClose }) {
       )}
 
       <div className="actions">
-        <button onClick={onRetake} className="secondary">Re-escanear</button>
+        <button onClick={onRetake} className="secondary">Leerlo otra vez</button>
         <button onClick={onClose} className="primary">Cerrar</button>
       </div>
     </div>

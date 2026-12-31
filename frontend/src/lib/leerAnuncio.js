@@ -12,7 +12,7 @@ const MARCAS = [
 const APODOS = { chevy: 'Chevrolet', vw: 'Volkswagen', 'mercedes-benz': 'Mercedes Benz', mercedes: 'Mercedes Benz' }
 // También son palabras comunes: sólo cuentan si les sigue uno de sus modelos.
 const AMBIGUAS = { mini: /^(cooper|countryman|clubman)/i, ram: /^(\d|promaster|rampage)/i, smart: /^for/i }
-const NO_ES_MODELO = /^(de|del|en|con|a[nñ]o|modelo|modificado|usado|usada|seminuevo|autom[aá]tico|est[aá]ndar|muy|en|excelente|impecable|como|único|unico|por|se|vendo|para|y)$/i
+const NO_ES_MODELO = /^(de|del|en|con|a[nñ]o|modelo|modificado|usado|usada|seminuevo|autom[aá]tico|est[aá]ndar|muy|en|excelente|impecable|como|único|unico|por|se|vendo|para|y|mexicana|blanc[oa]|negr[oa]|gris|plata|roj[oa]|azul|verde|dorad[oa]|arena|vino|beige)$/i
 
 const escapar = (s) => s.replace(/[-\s]/g, '[-\\s]')
 const LISTA = [...MARCAS.map((m) => [m.toLowerCase(), m]), ...Object.entries(APODOS)].sort((a, b) => b[0].length - a[0].length)
@@ -37,17 +37,20 @@ function ano(texto, tope) {
 }
 
 function precio(texto) {
+  // «Valor factura $389,900» o «kilometraje 120 mil» no son lo que piden por él.
+  const deOtraCosa = (m) => /(factura(do|da)?( (en|por|de))?|kilometraje|kil[oó]metros|km|nuevo cuesta|agencia( en)?)[\s:]*$/i.test(texto.slice(Math.max(0, m.index - 24), m.index))
   const montos = [
-    ...[...texto.matchAll(/\$\s*(\d{1,3}(?:[,. ]\d{3})+|\d{4,8})(?!\d)/g)].map((m) => Number(m[1].replace(/\D/g, ''))),
-    ...[...texto.matchAll(/(?<![\d,.])(\d{2,4})\s*(?:mil|k)(?![\p{L}\d])(?!\s*(?:km|kil[oó]metros))/giu)].map((m) => Number(m[1]) * 1000),
-  ].filter((n) => n >= 10_000 && n <= 20_000_000)
+    ...[...texto.matchAll(/\$\s*(\d{1,3}(?:[,. ]\d{3})+|\d{4,8})(?!\d)/g)].map((m) => [m, Number(m[1].replace(/\D/g, ''))]),
+    ...[...texto.matchAll(/(?<![\d,.$])(\d{2,4})\s*(?:mil|k)(?![\p{L}\d])(?!\s*(?:km|kil[oó]metros))/giu)].map((m) => [m, Number(m[1]) * 1000]),
+  ].filter(([m, n]) => n >= 10_000 && n <= 20_000_000 && !deOtraCosa(m)).map(([, n]) => n)
   // Primero suele venir el precio; el enganche o las mensualidades son menores.
   return montos.length ? Math.max(...montos) : undefined
 }
 
 export function leerAnuncio(texto, hoy = new Date()) {
   const limpio = String(texto ?? '')
-  const liga = limpio.match(/https?:\/\/[^\s]*mercadolibre\.com\.mx\/[^\s]+/i)?.[0]
+  // Las mismas direcciones que sabe abrir el servidor (`_VALID_HOSTS` en scrapers/mercadolibre.py).
+  const liga = limpio.match(/https?:\/\/(?:articulo|carro|auto)\.mercadolibre\.com\.mx\/[^\s]+/i)?.[0]
   const sinLigas = limpio.replace(/https?:\/\/\S+/g, ' ')
   const datos = {
     ...marcaYModelo(sinLigas),

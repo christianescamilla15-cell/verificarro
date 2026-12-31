@@ -1,23 +1,22 @@
 import { Link } from 'react-router-dom'
-import { ChevronRight } from 'lucide-react'
 import { nombreDe } from '../lib/expediente.js'
 import { evaluar } from '../lib/semaforo.js'
-import { IconoColor } from './Semaforo.jsx'
 
-/** Un auto en una lista: su color, su nombre y cuánto le falta. Con `onClick` es botón; si no, abre el auto. */
-export function FilaAuto({ auto, onClick }) {
+/** Un auto en una lista: del color de su resultado, con su nombre, cómo va y su placa. Con `onClick` es botón; si no, lo abre. */
+export function FilaAuto({ auto, onClick, antes }) {
   const { color, titulo, esenciales } = evaluar(auto)
+  const nombre = nombreDe(auto)
   const contenido = (
     <>
-      <IconoColor color={color} />
       <span className="fila-texto">
-        <strong>{nombreDe(auto)}</strong>
+        {antes && <small>{antes}</small>}
+        <strong>{nombre}</strong>
         <small>{titulo} · {esenciales.hechas} de {esenciales.total} esenciales</small>
       </span>
-      <ChevronRight size={20} aria-hidden="true" />
+      {auto.placa && !nombre.startsWith('Placa') && <span className="placa">{auto.placa}</span>}
     </>
   )
   return onClick
-    ? <button type="button" className="fila" onClick={onClick}>{contenido}</button>
-    : <Link className="fila" to={`/auto/${auto.id}`}>{contenido}</Link>
+    ? <button type="button" className={`fila es-${color}`} onClick={onClick}>{contenido}</button>
+    : <Link className={`fila es-${color}`} to={`/auto/${auto.id}`}>{contenido}</Link>
 }

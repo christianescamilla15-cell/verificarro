@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { MessageCircle } from 'lucide-react'
 import { api } from '../lib/api.js'
 
 /**
@@ -51,7 +50,6 @@ export default function WhatsAppButton({ variant = 'floating', reportId, plate, 
         rel="noopener noreferrer"
         className="wa-button-inline"
       >
-        <MessageCircle size={18} strokeWidth={2.4} />
         {label || 'Hablar por WhatsApp'}
       </a>
     )
@@ -65,7 +63,7 @@ export default function WhatsAppButton({ variant = 'floating', reportId, plate, 
       className="wa-button-float"
       aria-label="Abrir chat WhatsApp con soporte Verificarro"
     >
-      <MessageCircle size={26} strokeWidth={2.2} />
+      WhatsApp
     </a>
   )
 }

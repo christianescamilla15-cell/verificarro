@@ -12,12 +12,12 @@ const LLAVE = 'verificarro_autos_v1'
 
 const VACIO = {
   placa: '', niv: '', nivAuto: '',
-  anuncio: null, // { texto, marca, modelo, ano, precio, liga, alertas }
+  anuncio: null, // { texto, marca, modelo, ano, precio, liga, niv, alertas }
   factura: null, // lo que se leyó del QR o de la foto
   repuve: null, // { is_stolen, has_legal_status, raw_status, sello }
   respuestas: {}, // { paso: 'si' | 'no' | 'nose' }
-  pago: null, // { ref, reporteId }
-  informe: null, // { sat, score } del reporte ya pagado
+  pagos: [], // referencias de cobro, de la más vieja a la más nueva: OXXO puede acreditarse después de otro intento
+  informe: null, // { ref, folio, sat, nivel, score } del reporte ya pagado; `sat` vale sólo para la factura de ese folio
 }
 
 const oyentes = new Set()
@@ -31,8 +31,13 @@ function completar(auto) {
   if (!esObjeto(auto) || !auto.id) return null
   const listo = { ...VACIO, creado: 0, tocado: 0, ...auto, id: String(auto.id) }
   for (const campo of ['placa', 'niv', 'nivAuto']) listo[campo] = limpiar(typeof listo[campo] === 'string' ? listo[campo] : '')
-  for (const campo of ['anuncio', 'factura', 'repuve', 'pago', 'informe']) if (!esObjeto(listo[campo])) listo[campo] = null
+  for (const campo of ['anuncio', 'factura', 'repuve', 'informe']) if (!esObjeto(listo[campo])) listo[campo] = null
   if (!esObjeto(listo.respuestas)) listo.respuestas = {}
+  // Las copias viejas guardaban un solo `pago` y un informe sin decir de cuál factura era.
+  if (!Array.isArray(listo.pagos)) listo.pagos = []
+  if (listo.pago?.ref && !listo.pagos.length) listo.pagos = [listo.pago.ref]
+  delete listo.pago
+  if (listo.informe) listo.informe = { ref: listo.pagos.at(-1), folio: listo.factura?.folio_fiscal_uuid, ...listo.informe }
   if (listo.anuncio && !Array.isArray(listo.anuncio.alertas)) listo.anuncio = { ...listo.anuncio, alertas: [] }
   return listo
 }
@@ -102,13 +107,16 @@ export function cambiar(id, cambios) {
     if (auto.id !== id) return auto
     const nuevo = { ...auto, ...(typeof cambios === 'function' ? cambios(auto) : cambios), tocado: Date.now() }
     const cambio = (campo) => nuevo[campo] !== auto[campo]
-    const otroAuto = (auto.placa && cambio('placa')) || (auto.niv && cambio('niv'))
-    // Lo que contestaron REPUVE o el SAT era de la placa o la factura anterior: no se le hereda a la nueva.
-    if (otroAuto && !cambio('repuve')) nuevo.repuve = null
-    if (auto.informe && cambio('factura') && !cambio('informe')) nuevo.informe = { ...auto.informe, sat: null }
-    // Y una prueba nueva deja sin efecto lo que la persona había contestado antes de tenerla.
+    const otraPlaca = auto.placa && cambio('placa')
+    const otroNiv = nivDePapeles(auto) && nivDePapeles(nuevo) !== nivDePapeles(auto)
+    const otraFactura = auto.factura && nuevo.factura?.folio_fiscal_uuid !== auto.factura.folio_fiscal_uuid
+    // Lo que contestó REPUVE era de la placa (o, sin placa, del NIV) de antes: no se le hereda al dato nuevo.
+    const otroRobo = otraPlaca || (!auto.placa && otroNiv)
+    if (otroRobo && !cambio('repuve')) nuevo.repuve = null
+    // Y un dato nuevo deja sin efecto lo que la persona contestó mirando el anterior.
     const caducas = {
-      robo: otroAuto || cambio('repuve'), niv: cambio('niv') || cambio('nivAuto'), factura: cambio('factura') || cambio('informe'),
+      robo: otroRobo || cambio('repuve'), placas: otraPlaca, adeudos: otraPlaca, niv: cambio('niv') || cambio('nivAuto') || otroNiv || otraFactura,
+      factura: cambio('factura') || cambio('informe'), dueno: otraFactura, original: otraFactura,
     }
     nuevo.respuestas = Object.fromEntries(Object.entries(nuevo.respuestas).filter(([paso]) => !caducas[paso]))
     return completar(nuevo)
@@ -126,11 +134,13 @@ const pegar = (...partes) => partes.filter(Boolean).join(' ')
 export function nombreDe(auto) {
   const { factura: f, anuncio: a } = auto
   return pegar(f?.marca, f?.modelo, f?.ano) || pegar(a?.marca, a?.modelo, a?.ano)
-    || (auto.placa && `Placa ${auto.placa}`) || (auto.niv && `NIV …${auto.niv.slice(-6)}`)
+    || (auto.placa && `Placa ${auto.placa}`) || (nivDe(auto) && `NIV …${nivDe(auto).slice(-6)}`)
     || `Auto del ${new Date(auto.creado).toLocaleDateString('es-MX', { day: 'numeric', month: 'long' })}`
 }
 
-/** El NIV de los papeles: el que se escribió o, si no, el que trae la factura. */
-export const nivDePapeles = (auto) => auto.niv || limpiar(auto.factura?.niv)
+/** El NIV de los papeles: manda el de la factura; si no se leyó, el que se escribió. El del anuncio no es un papel. */
+export const nivDePapeles = (auto) => limpiar(auto.factura?.niv) || auto.niv
+/** Con cuál se consulta: el de los papeles o, si todavía no hay, el que se leyó en el auto. */
+export const nivDe = (auto) => nivDePapeles(auto) || auto.nivAuto
 
 export const facturaCompleta = (f) => Boolean(f?.folio_fiscal_uuid && f.rfc_emisor && f.rfc_receptor && f.total)

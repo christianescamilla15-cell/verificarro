@@ -5,11 +5,13 @@ Sólo se sustituye lo que está afuera: la IA (contesta el doble), Mercado Pago 
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from collections.abc import Iterator
 
 import pytest
+from PIL import Image
 from playwright.sync_api import Browser, Page, expect
 
 from conftest import EVIDENCIA, RAIZ
@@ -27,9 +29,35 @@ def _boton(page: Page, nombre: str):
     return page.get_by_role("button", name=re.compile(nombre, re.I))
 
 
+TAPADOS = """() => {
+  const donde = [...document.querySelectorAll('[role=dialog]')].pop() ?? document, y = scrollY, tapados = []
+  for (const e of donde.querySelectorAll('a, button, summary, select, textarea, input:not([type=file])')) {
+    if (e.disabled || e.closest('p, footer') || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue
+    e.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const { x, y, width, height } = e.getBoundingClientRect()
+    if (width < 4 || height < 4) continue
+    for (const [a, b] of [[.5, .5], [.12, .5], [.88, .5], [.5, .15], [.5, .85]]) {
+      const encima = document.elementFromPoint(x + width * a, y + height * b)
+      if (encima && !e.contains(encima) && !encima.closest('label')?.contains(e)) {
+        tapados.push(`${e.innerText || e.name || e.type} ← ${encima.tagName}.${encima.className}`); break
+      }
+    }
+  }
+  scrollTo({ top: y, behavior: 'instant' })
+  return tapados
+}"""
+
+
+def _nada_tapado(page: Page) -> None:
+    """Todo lo que se toca recibe el toque: en su centro y cerca de sus cuatro lados."""
+    page.wait_for_timeout(700)  # lo que entra con animación ya se acomodó
+    assert page.evaluate(TAPADOS) == []
+
+
 def _foto(page: Page, nombre: str, *, entera: bool = True) -> None:
     page.wait_for_load_state("networkidle")
     _sin_desborde(page)
+    _nada_tapado(page)
     page.screenshot(path=str(EVIDENCIA / f"revision_{nombre}.png"), full_page=entera, animations="disabled")
 
 
@@ -105,7 +133,7 @@ def test_del_anuncio_al_verde(stack: dict, celular: Page) -> None:
     _boton(page, "guardar y seguir").click()
     _foto(page, "07_factura")
     _con_mercado_pago(page, stack)
-    _boton(page, "que verificarro le pregunte").click()
+    _boton(page, "que lo haga verificarro").click()
     page.get_by_label(re.compile("tu correo", re.I)).fill("comprador@example.com")
     _foto(page, "08_pago", entera=False)
     _boton(page, "pagar \\$49").click()
@@ -116,6 +144,7 @@ def test_del_anuncio_al_verde(stack: dict, celular: Page) -> None:
 
     # Lo que contestó el SAT pasa al semáforo, y al recargar sigue ahí.
     page.get_by_role("link", name="Honda Civic 2018").click()
+    page.wait_for_url("**/auto/*")
     page.reload()
     expect(page.get_by_role("img", name="3 de 4 esenciales")).to_be_visible()
     expect(page.get_by_role("link", name="Abrir mi reporte")).to_be_visible()
@@ -157,6 +186,66 @@ def test_no_y_no_pude_ver(stack: dict, celular: Page) -> None:
     _foto(page, "15_mis_autos")
 
 
+def _colores(page: Page, puntos: list[tuple[float, float]]) -> list[tuple[int, int, int]]:
+    """El color de la pantalla en cada punto (de 0 a 1) del primer carro."""
+    foto = Image.open(io.BytesIO(page.locator(".carro canvas").first.screenshot())).convert("RGB")
+    return [foto.getpixel((int(foto.width * x), int(foto.height * y))) for x, y in puntos]
+
+
+def test_el_carro_se_pinta_gira_y_lleva_a_la_pieza(stack: dict, celular: Page) -> None:
+    page = celular
+    page.add_init_script("localStorage.getItem('verificarro_autos_v1') || localStorage.setItem('verificarro_autos_v1', "
+                         """JSON.stringify({v: 1, autos: [{id: '1', creado: 1, tocado: 1, placa: 'ABC123D', respuestas: {factura: 'si'}}]}))""")
+    page.goto(stack["front"] + "/auto/1")
+    lienzo = page.locator(".carro canvas")
+    expect(lienzo).to_be_visible()
+    page.wait_for_timeout(1500)
+    techo, cofre = (0.62, 0.17), (0.25, 0.47)
+    [de_techo], [de_cofre] = _colores(page, [techo]), _colores(page, [cofre])
+    assert min(de_techo) > 185, f"el techo ya se revisó y va en crema: {de_techo}"
+    assert max(de_cofre) < 215, f"el cofre falta y va sin pintar: {de_cofre}"
+
+    # Un toque en el cofre abre su pregunta; con «no» queda de otro color.
+    caja = lienzo.bounding_box()
+    page.touchscreen.tap(caja["x"] + caja["width"] * cofre[0], caja["y"] + caja["height"] * cofre[1])
+    expect(page.get_by_role("heading", level=1)).to_contain_text("¿Arranca en frío")
+    page.get_by_role("button", name="No", exact=True).click()
+    page.get_by_role("link", name="Ver cómo va").click()
+    page.wait_for_timeout(2500)
+    [r, g, b] = _colores(page, [cofre])[0]
+    assert r > 200 and b < 110 and r - g > 60, f"el cofre salió mal y va de otro color: {(r, g, b)}"
+
+    # De lado a lado se gira y no cambia de pantalla.
+    antes = lienzo.screenshot()
+    page.mouse.move(caja["x"] + 300, caja["y"] + 100)
+    page.mouse.down()
+    page.mouse.move(caja["x"] + 120, caja["y"] + 100, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(300)
+    assert lienzo.screenshot() != antes
+    assert page.url.endswith("/auto/1")
+
+
+def test_sin_3d_se_ve_una_imagen_y_todo_funciona(stack: dict, celular: Page) -> None:
+    page = celular
+    page.add_init_script("delete window.WebGL2RenderingContext")
+    page.goto(stack["front"])
+    expect(page.locator(".portada .carro img")).to_be_visible()
+    _boton(page, "estoy frente al auto").click()
+    page.get_by_role("button", name="Sí", exact=True).click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text("NIV")
+
+
+def test_sin_senal_frente_al_auto_la_guia_abre(stack: dict, celular: Page) -> None:
+    page = celular
+    page.goto(stack["front"])
+    page.wait_for_load_state("networkidle")
+    page.wait_for_timeout(500)
+    page.context.set_offline(True)
+    _boton(page, "estoy frente al auto").click()
+    expect(page.get_by_role("heading", level=1)).to_contain_text("reporte de robo")
+
+
 RUTAS = ["/", "/anuncio", "/autos", "/guia", "/cuenta", f"/auto/{ID}", f"/auto/{ID}/anuncio", "/precios",
          *(f"/auto/{ID}/revisar?paso={p}" for p in PASOS)]
 
@@ -166,10 +255,12 @@ def test_todos_los_botones_de(stack: dict, celular: Page, ruta: str) -> None:
     """Toca cada botón y liga, cada uno desde la pantalla recién abierta: ninguno truena ni deja la pantalla vacía."""
     page = celular
     page.set_viewport_size({"width": 360, "height": 740})
+    page.add_init_script("delete window.WebGL2RenderingContext")  # el carro en 3D tiene su prueba; dibujarlo sin tarjeta es lento
     page.add_init_script(f"localStorage.setItem('verificarro_autos_v1', {json.dumps(json.dumps(COPIA))})")
     page.goto(stack["front"] + ruta)
     page.wait_for_load_state("networkidle")
     _sin_desborde(page)
+    _nada_tapado(page)
     if "revisar" not in ruta:
         _foto(page, "todo_" + (re.sub(r"\W+", "_", ruta.replace(ID, "id")).strip("_") or "inicio"))
     tocables = "main :is(button, a, summary):visible"

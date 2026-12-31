@@ -8,6 +8,7 @@ vi.mock('../../lib/api.js', () => ({
 
 import { api } from '../../lib/api.js'
 import { crear, listar } from '../../lib/expediente.js'
+import { tituloDelCobro } from '../../lib/reporte.js'
 import LoQueTrae from '../../components/LoQueTrae.jsx'
 import PaywallModal from '../../components/PaywallModal.jsx'
 import PlateScanner from '../../components/PlateScanner.jsx'
@@ -57,10 +58,26 @@ it('la placa escrita se guarda sin preguntarle al servidor, y una mala se explic
   await userEvent.click(screen.getByRole('button', { name: 'Seguir' }))
   expect(onResult).toHaveBeenCalledWith({ plate: 'ABC123D' })
   await userEvent.click(screen.getByRole('button', { name: /tengo el NIV/i }))
-  await userEvent.type(screen.getByLabelText(/^NIV/), '19xfc2f58je000001')
+  await userEvent.type(screen.getByLabelText(/^NIV de los papeles/), '19xfc2f58je000001')
   await userEvent.click(screen.getByRole('button', { name: 'Seguir' }))
-  expect(onResult).toHaveBeenLastCalledWith({ vin: '19XFC2F58JE000001' })
+  expect(onResult).toHaveBeenLastCalledWith({ vin: '19XFC2F58JE000001', delAuto: false })
   expect(api.post).not.toHaveBeenCalled()
+})
+
+it('la placa leída de una foto se enseña para corregirla antes de guardarla', async () => {
+  const onResult = vi.fn()
+  api.post.mockResolvedValueOnce({ ok: true, data: { plate: 'A8C1' } })
+  render(<PlateScanner onResult={onResult} onFactura={nada} onClose={nada} />)
+  await userEvent.upload(screen.getByLabelText('Foto de la placa'), new File(['x'], 'p.png', { type: 'image/png' }))
+  const campo = await screen.findByLabelText(/esto leímos/i)
+  expect(campo).toHaveValue('A8C1')
+  expect(onResult).not.toHaveBeenCalled()
+  await userEvent.click(screen.getByRole('button', { name: 'Seguir' }))
+  expect(screen.getByRole('alert')).toBeInTheDocument()
+  await userEvent.clear(campo)
+  await userEvent.type(campo, 'ABC123D')
+  await userEvent.click(screen.getByRole('button', { name: 'Seguir' }))
+  expect(onResult).toHaveBeenCalledWith({ plate: 'ABC123D' })
 })
 
 it('una foto que no se pudo leer da la razón y deja intentar otra vez', async () => {
@@ -82,13 +99,13 @@ it('antes de cobrar manda todo lo que se juntó, y guarda de qué pago es', asyn
   render(<PaywallModal auto={auto} onClose={nada} />)
   await userEvent.type(screen.getByLabelText(/tu correo/i), 'comprador@ejemplo.mx')
   await userEvent.click(screen.getByRole('button', { name: /pagar \$49/i }))
-  await waitFor(() => expect(listar()[0].pago).toEqual({ ref: 'ref-1', reporteId: 'rep-1' }))
+  await waitFor(() => expect(listar()[0].pagos).toEqual(['ref-1']))
   expect(api.post.mock.calls[0]).toEqual(['/api/scan/plate', {
     manual_plate: 'ABC123D', manual_vin: '19XFC2F58JE000001', invoice_extra: FACTURA, repuve_sello: 'sello-1',
     anuncio: { marca: 'Honda', modelo: 'Civic', ano: 2018, precio: 230000, texto: 'Único dueño' },
   }])
   expect(api.post.mock.calls[1]).toMatchObject(['/api/payments/checkout', {
-    report_id: 'rep-1', listing_url: 'https://auto.mercadolibre.com.mx/MLM-1', tier: 'basic',
+    report_id: 'rep-1', listing_url: 'https://auto.mercadolibre.com.mx/MLM-1', tier: 'basic', title_hint: 'Honda Civic 2018',
   }])
   expect(localStorage.getItem('verificarro_polling_ref-1')).toBe('t')
 })
@@ -100,21 +117,27 @@ it('si no se pudo juntar el reporte, no se cobra', async () => {
   await userEvent.click(screen.getByRole('button', { name: /pagar/i }))
   expect(await screen.findByText(/sin conexión/i)).toBeInTheDocument()
   expect(api.post).toHaveBeenCalledTimes(1)
-  expect(listar()[0].pago).toBeNull()
+  expect(listar()[0].pagos).toEqual([])
 })
 
 it.each([
   [{ placa: 'ABC123D' }, ['pdf']],
-  [{ factura: FACTURA }, ['sat', 'precio', 'pdf']],
+  [{ factura: FACTURA }, ['sat', 'pdf']],
   [{ factura: { folio_fiscal_uuid: 'x' } }, ['pdf']],
   [{ anuncio: { liga: 'https://auto.mercadolibre.com.mx/MLM-1' } }, ['precio', 'fotos', 'pdf']],
-  [{ repuve: { sello: 's' }, anuncio: { marca: 'Kia', modelo: 'Rio' } }, ['robo', 'precio', 'pdf']],
+  [{ repuve: { sello: 's' }, anuncio: { marca: 'Kia', modelo: 'Rio' } }, ['robo', 'pdf']],
+  [{ anuncio: { marca: 'Kia', modelo: 'Rio', ano: 2019, precio: 200000 } }, ['precio', 'pdf']],
 ])('dice qué trae el reporte con lo que ya hay, y qué falta: %j', (datos, incluidos) => {
   render(<LoQueTrae auto={autoCon(datos)} />)
   const filas = screen.getAllByRole('listitem')
   expect(filas).toHaveLength(5)
   expect(filas.filter((f) => within(f).queryByLabelText('Incluido'))).toHaveLength(incluidos.length)
   expect(filas.filter((f) => within(f).queryByText(/para tenerlo/i))).toHaveLength(5 - incluidos.length)
+})
+
+it('al recibo de Mercado Pago nunca llega la placa ni el NIV', () => {
+  expect(tituloDelCobro(autoCon({ placa: 'ABC123D', niv: '19XFC2F58JE000001' }))).toBe('Auto usado')
+  expect(tituloDelCobro(autoCon({ placa: 'ABC123D', factura: FACTURA }))).toBe('Honda Civic 2018')
 })
 
 const REPORTE = {

@@ -1,30 +1,13 @@
 <!doctype html>
-<html lang="es-MX" class="dark">
+<html lang="es-MX">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#06080d" />
-    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#ff8ac4" />
+    <meta name="color-scheme" content="only light" />
+    <link rel="preload" href="/letras/saira.woff2" as="font" type="font/woff2" crossorigin />
 
-    <!-- Resolve theme antes del paint para evitar FOUC al recargar en light. -->
     <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem('verificarro_theme');
-          var mql = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)');
-          var theme = stored === 'light' || stored === 'dark'
-            ? stored
-            : (mql && mql.matches ? 'light' : 'dark');
-          var html = document.documentElement;
-          if (theme === 'light') {
-            html.classList.add('light');
-            html.classList.remove('dark');
-          } else {
-            html.classList.add('dark');
-            html.classList.remove('light');
-          }
-        } catch (_) { /* localStorage puede fallar en privado */ }
-      })();
       // El navegador ofrece instalar una sola vez y a veces antes de que cargue la página: se guarda para el botón.
       window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__instalar = e; });
     </script>
@@ -83,7 +66,7 @@
     <!-- ===== Apple ===== -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Verificarro" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
 
     <!-- ===== Favicon ===== -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -127,7 +110,7 @@
       }
     </script>
   </head>
-  <body class="dark">
+  <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

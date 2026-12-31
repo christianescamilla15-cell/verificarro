@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
+import Carro from '../carro/Carro.jsx'
 import ElegirAuto from '../components/ElegirAuto.jsx'
+import Pantalla from '../components/Pantalla.jsx'
 import Volver from '../components/Volver.jsx'
 import { api } from '../lib/api.js'
 import { cambiar, crear, useAuto, useAutos } from '../lib/expediente.js'
 import { leerAnuncio, soloEsLiga } from '../lib/leerAnuncio.js'
+import { precio } from '../lib/pesos.js'
 
 const CAMPOS = [
   { id: 'marca', texto: 'Marca', ejemplo: 'Honda' }, { id: 'modelo', texto: 'Modelo', ejemplo: 'Civic' },
@@ -19,8 +22,9 @@ export default function Anuncio() {
   const navigate = useNavigate()
   const [texto, setTexto] = useState(auto?.anuncio?.texto ?? '')
   const [corregido, setCorregido] = useState(() => {
-    const { marca, modelo, ano, precio } = auto?.anuncio ?? {}
-    return Object.fromEntries(Object.entries({ marca, modelo, ano, precio }).filter(([, v]) => v))
+    // Sólo lo que la persona corrigió a mano: lo demás se vuelve a leer del texto.
+    const guardado = auto?.anuncio, deAntes = leerAnuncio(guardado?.texto)
+    return Object.fromEntries(CAMPOS.map((c) => [c.id, guardado?.[c.id]]).filter(([campo, v]) => v && v !== deAntes[campo]))
   })
   const [estado, setEstado] = useState('listo') // listo | revisando
   const [error, setError] = useState(null)
@@ -48,8 +52,8 @@ export default function Anuncio() {
       anuncio: {
         texto, liga: leido.liga ?? null, alertas: res.data.alertas, marca: String(valor('marca')).trim(),
         modelo: String(valor('modelo')).trim(), ano: Number(valor('ano')) || null, precio: Number(valor('precio')) || null,
+        niv: leido.niv ?? null,
       },
-      ...(leido.niv && !auto?.niv && { niv: leido.niv }),
     }
     if (id) { cambiar(id, datos); return abrir(id) }
     const candidatos = autos.filter((a) => !a.anuncio)
@@ -58,21 +62,24 @@ export default function Anuncio() {
   }
 
   return (
-    <main className="pagina">
+    <Pantalla fondo="celeste" className="con-carro">
       <Volver a={id ? `/auto/${id}` : '/'} />
       <h1>El anuncio</h1>
-      <p className="muted">Copia todo el texto del anuncio y pégalo. Sirve de Facebook, WhatsApp, Mercado Libre o donde sea.</p>
+      <div className="escenario">
+        <Carro vista="frente" placa={auto?.placa} vidrio={Number(valor('precio')) ? precio(Number(valor('precio'))) : 'SE VENDE'} />
+      </div>
       <form onSubmit={revisar} className="forma" noValidate>
         <label>
           Texto del anuncio
           <textarea
-            rows={7} value={texto} maxLength={20000} required
-            onChange={(e) => { setTexto(e.target.value); setError(null) }}
-            placeholder="Honda Civic 2018, único dueño, $230,000…"
+            rows={5} value={texto} maxLength={20000} required
+            onChange={(e) => { setTexto(e.target.value); setCorregido({}); setError(null) }}
+            placeholder="Cópialo completo y pégalo aquí. De Facebook, WhatsApp, Mercado Libre o donde sea."
           />
         </label>
+        {error && <p className="error" role="alert">{error}</p>}
         <fieldset>
-          <legend>Datos del auto <span className="muted">(se llenan solos; corrige si hace falta)</span></legend>
+          <legend>Se llenan solos. Corrige si hace falta</legend>
           <div className="dos">
             {CAMPOS.map((c) => (
               <label key={c.id}>
@@ -85,9 +92,8 @@ export default function Anuncio() {
             ))}
           </div>
         </fieldset>
-        {leido.liga && <p className="muted small">Leímos la liga de Mercado Libre: con ella el reporte también revisa las fotos.</p>}
-        {error && <p className="error" role="alert">{error}</p>}
-        <button type="submit" className="primary big ancho" disabled={estado === 'revisando' || !texto.trim()}>
+        {leido.liga && <p>Leímos la liga de Mercado Libre: con ella el reporte también revisa las fotos.</p>}
+        <button type="submit" className="primary ancho" disabled={estado === 'revisando' || !texto.trim()}>
           {estado === 'revisando' ? 'Revisando…' : 'Revisar el anuncio'}
         </button>
       </form>
@@ -97,6 +103,6 @@ export default function Anuncio() {
           onNuevo={() => abrir(crear(duda.datos))} onClose={() => setDuda(null)}
         />
       )}
-    </main>
+    </Pantalla>
   )
 }

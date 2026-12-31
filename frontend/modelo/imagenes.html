@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><style>
+@font-face{font-family:Saira;src:url(/letras/saira.woff2);font-weight:100 900;font-stretch:50% 125%}@font-face{font-family:Plumon;src:url(/letras/plumon.woff2)}
+body{margin:0;background:transparent;font-family:Saira;color:#17060f;overflow:hidden}canvas{position:absolute}
+h1{position:absolute;left:64px;top:52px;margin:0;font-size:118px;font-weight:900;font-stretch:112%;line-height:.88;letter-spacing:-.025em;width:640px}
+b{position:absolute;left:66px;bottom:46px;font-size:40px;font-weight:900;font-stretch:118%;letter-spacing:-.03em}b i{font-style:normal;color:#0a7f75;display:inline-block;rotate:5deg}</style>
+<script type="module">
+import { Carro } from '/src/carro/motor.js'
+const q = new URLSearchParams(location.search), cual = q.get('cual')
+await Promise.all([document.fonts.load('800 60px Saira'), document.fonts.load('900 60px Saira'), document.fonts.load('60px Plumon')])
+const poner = async (caja, vista, texto) => {
+  const c = document.createElement('canvas'); c.style.cssText = caja; document.body.append(c)
+  const k = await Carro.crear(c); k.fondo('#ff8ac4'); k.texto(texto); k.piezas({ puertaDelIzq: '#16a394' }); k.ver(vista, true); k.mover(9); k.dibujar()
+}
+const texto = { placa: 'TU PLACA', vidrio: 'SE VENDE' }
+if (cual !== 'solo') document.body.style.background = '#ff8ac4'
+if (cual === 'og') {
+  document.body.insertAdjacentHTML('beforeend', '<h1>Checa tu<br>auto antes<br>de soltar<br>el cash</h1><b>Verific<i>a</i>rro</b>')
+  await poner('left:560px;top:110px;width:650px;height:510px', { giro: 42, alto: 14, cerca: 1.08, mira: [0, 0, 0.6] }, texto)
+} else if (cual === 'icono') await poner('left:0;top:0;width:100%;height:100%', { giro: 52, alto: 13, cerca: Number(q.get('cerca')), mira: [0.34, 0, 0.68] }, { placa: ' ', vidrio: '' })
+else await poner('left:0;top:0;width:100%;height:100%', 'inicio', texto)
+document.title = 'listo'
+</script>
