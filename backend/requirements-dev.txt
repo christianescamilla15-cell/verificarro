@@ -5,4 +5,4 @@ pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-cov==6.0.0
 # Lo usan scripts/ambientes.py y test_config_produccion.py para leer render.yaml (también llega por uvicorn[standard]).
-PyYAML==6.0.4
+PyYAML==6.0.5
